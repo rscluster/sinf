@@ -1,103 +1,48 @@
-#[allow(deprecated)]
-use libc::{mach_timebase_info, mach_timebase_info_data_t};
-
-use libc::{
-    _SC_CLK_TCK, PROCESSOR_CPU_LOAD_INFO, host_processor_info, mach_port_t, munmap, natural_t,
-    processor_cpu_load_info, processor_cpu_load_info_t, sysconf, vm_page_size,
-};
-use std::ptr::null_mut;
+use libc::mach_port_t;
 use std::time::Instant;
 
-struct ProcessorCpuLoadInfo {
-    cpu_load: processor_cpu_load_info_t,
-    cpu_count: natural_t,
-}
-
-impl ProcessorCpuLoadInfo {
-    fn new(port: mach_port_t) -> Option<Self> {
-        let mut info_size = std::mem::size_of::<processor_cpu_load_info_t>() as _;
-        let mut cpu_count = 0;
-        let mut cpu_load: processor_cpu_load_info_t = null_mut();
-
-        unsafe {
-            if host_processor_info(
-                port,
-                PROCESSOR_CPU_LOAD_INFO,
-                &mut cpu_count,
-                &mut cpu_load as *mut _ as *mut _,
-                &mut info_size,
-            ) != 0
-            {
-                sinf_debug!("host_processor_info failed, not updating CPU ticks usage...");
-                None
-            } else if cpu_count < 1 || cpu_load.is_null() {
-                None
-            } else {
-                Some(Self {
-                    cpu_load,
-                    cpu_count,
-                })
-            }
-        }
-    }
-}
-
-impl Drop for ProcessorCpuLoadInfo {
-    fn drop(&mut self) {
-        unsafe {
-            munmap(self.cpu_load as _, vm_page_size);
-        }
-    }
-}
+use crate::sys::ffi::mach::{self, CpuData};
+use crate::sys::ffi::system;
 
 pub(crate) struct SystemTimeInfo {
     timebase_to_ns: f64,
     pub(crate) timebase_to_ms: f64,
     clock_per_sec: f64,
-    old_cpu_info: ProcessorCpuLoadInfo,
+    old_cpu_info: CpuData,
     last_update: Option<Instant>,
     prev_time_interval: f64,
 }
 
-unsafe impl Send for SystemTimeInfo {}
-unsafe impl Sync for SystemTimeInfo {}
-
 impl SystemTimeInfo {
-    #[allow(deprecated)] // Everything related to mach_timebase_info_data_t.
     pub fn new(port: mach_port_t) -> Option<Self> {
-        unsafe {
-            let clock_ticks_per_sec = sysconf(_SC_CLK_TCK);
+        let clock_ticks_per_sec = system::clock_ticks_per_sec()?;
 
-            // FIXME: Checking errno here might be warranted.
+        // FIXME: Checking errno here might be warranted.
+        let (numer, denom) = mach::timebase_info().unwrap_or_else(|| {
+            sinf_debug!("mach_timebase_info failed, using default value of 1");
+            (1, 1)
+        });
 
-            let mut info = mach_timebase_info_data_t { numer: 0, denom: 0 };
-            if mach_timebase_info(&mut info) != libc::KERN_SUCCESS {
-                sinf_debug!("mach_timebase_info failed, using default value of 1");
-                info.numer = 1;
-                info.denom = 1;
+        let old_cpu_info = match CpuData::fetch(port) {
+            Some(cpu_info) => cpu_info,
+            None => {
+                sinf_debug!("host_processor_info failed, using old CPU tick measure system");
+                return None;
             }
+        };
 
-            let old_cpu_info = match ProcessorCpuLoadInfo::new(port) {
-                Some(cpu_info) => cpu_info,
-                None => {
-                    sinf_debug!("host_processor_info failed, using old CPU tick measure system");
-                    return None;
-                }
-            };
-
-            let nano_per_seconds = 1_000_000_000.;
-            let timebase_to_ns = info.numer as f64 / info.denom as f64;
-            sinf_debug!("");
-            Some(Self {
-                timebase_to_ns,
-                // Convert from nanoseconds (10^-9) to milliseconds (10^3).
-                timebase_to_ms: timebase_to_ns / 1_000_000.,
-                clock_per_sec: nano_per_seconds / clock_ticks_per_sec as f64,
-                old_cpu_info,
-                last_update: None,
-                prev_time_interval: 0.,
-            })
-        }
+        let nano_per_seconds = 1_000_000_000.;
+        let timebase_to_ns = numer as f64 / denom as f64;
+        sinf_debug!("");
+        Some(Self {
+            timebase_to_ns,
+            // Convert from nanoseconds (10^-9) to milliseconds (10^3).
+            timebase_to_ms: timebase_to_ns / 1_000_000.,
+            clock_per_sec: nano_per_seconds / clock_ticks_per_sec as f64,
+            old_cpu_info,
+            last_update: None,
+            prev_time_interval: 0.,
+        })
     }
 
     pub fn get_time_interval(&mut self, port: mach_port_t) -> f64 {
@@ -106,21 +51,18 @@ impl SystemTimeInfo {
             .map(|last_update| last_update.elapsed() >= crate::MINIMUM_CPU_UPDATE_INTERVAL)
             .unwrap_or(true);
         if need_cpu_usage_update {
-            let mut total = 0;
-            let new_cpu_info = match ProcessorCpuLoadInfo::new(port) {
+            let mut total = 0u32;
+            let new_cpu_info = match CpuData::fetch(port) {
                 Some(cpu_info) => cpu_info,
                 None => return 0.,
             };
-            let cpu_count = std::cmp::min(self.old_cpu_info.cpu_count, new_cpu_info.cpu_count);
-            unsafe {
-                for i in 0..cpu_count {
-                    let new_load: &processor_cpu_load_info = &*new_cpu_info.cpu_load.offset(i as _);
-                    let old_load: &processor_cpu_load_info =
-                        &*self.old_cpu_info.cpu_load.offset(i as _);
-                    for (new, old) in new_load.cpu_ticks.iter().zip(old_load.cpu_ticks.iter()) {
-                        if new > old {
-                            total += new.saturating_sub(*old);
-                        }
+            let cpu_count = std::cmp::min(self.old_cpu_info.cpu_count(), new_cpu_info.cpu_count());
+            for i in 0..cpu_count {
+                for state in 0..libc::CPU_STATE_MAX {
+                    let new = new_cpu_info.state(i, state);
+                    let old = self.old_cpu_info.state(i, state);
+                    if new > old {
+                        total = total.saturating_add(new.saturating_sub(old));
                     }
                 }
             }
@@ -143,52 +85,6 @@ impl SystemTimeInfo {
     }
 }
 
-// Get a property value from the IOPlatformExpertDevice.
-#[cfg(not(feature = "apple-sandbox"))]
-pub(crate) fn get_io_platform_property(key: &str) -> Option<String> {
-    use crate::sys::utils::{IOReleaser, MAIN_PORT};
-    use objc2_core_foundation::{CFData, CFGetTypeID, CFString, ConcreteType, kCFAllocatorDefault};
-    use objc2_io_kit::{
-        IORegistryEntryCreateCFProperty, IOServiceGetMatchingService, IOServiceMatching,
-    };
-    use std::ffi::CStr;
-
-    let matching = match unsafe { IOServiceMatching(c"IOPlatformExpertDevice".as_ptr().cast()) } {
-        Some(matching) => matching,
-        None => {
-            sinf_debug!("IOServiceMatching call failed, `IOPlatformExpertDevice` not found");
-            return None;
-        }
-    };
-
-    let result =
-        unsafe { IOServiceGetMatchingService(*MAIN_PORT, Some(matching.as_opaque().into())) };
-    if result == 0 {
-        sinf_debug!("IOServiceGetMatchingService failed");
-        return None;
-    }
-
-    let _r = IOReleaser::new(result);
-    let key_cfstring = CFString::from_str(key);
-    let properties = unsafe {
-        IORegistryEntryCreateCFProperty(result, Some(&key_cfstring), kCFAllocatorDefault, 0)
-    }?;
-
-    if CFGetTypeID(Some(&*properties)) == CFString::type_id() {
-        properties
-            .downcast::<CFString>()
-            .ok()
-            .map(|s| s.to_string())
-    } else {
-        properties.downcast::<CFData>().ok().and_then(|s| {
-            CStr::from_bytes_with_nul(&s.to_vec())
-                .ok()
-                .and_then(|cstr| cstr.to_str().ok())
-                .map(str::to_owned)
-        })
-    }
-}
-
 #[cfg(test)]
 mod test {
 
@@ -201,8 +97,7 @@ mod test {
             return;
         }
 
-        #[allow(deprecated)]
-        let port = unsafe { libc::mach_host_self() };
+        let port = crate::sys::ffi::mach::mach_host_self();
         let mut info = SystemTimeInfo::new(port).unwrap();
         info.get_time_interval(port);
 

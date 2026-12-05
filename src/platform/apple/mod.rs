@@ -4,7 +4,6 @@ pub(crate) mod sandbox;
 mod ffi;
 #[cfg(feature = "system")]
 pub(crate) mod io_platform;
-mod utils;
 
 cfg_select! {
     all(target_os = "macos", any(feature = "disk", feature = "system", feature = "component", feature = "network")) => {

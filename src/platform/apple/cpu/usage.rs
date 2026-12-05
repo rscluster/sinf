@@ -1,51 +1,10 @@
-use std::mem;
-use std::ops::Deref;
 use std::sync::Arc;
 
-use libc::{host_processor_info, mach_port_t};
+use libc::mach_port_t;
 
 use crate::Cpu;
-use crate::sys::ffi::mach_task_self;
 
-pub(crate) struct UnsafePtr<T>(*mut T);
-
-unsafe impl<T> Send for UnsafePtr<T> {}
-unsafe impl<T> Sync for UnsafePtr<T> {}
-
-impl<T> Deref for UnsafePtr<T> {
-    type Target = *mut T;
-
-    fn deref(&self) -> &*mut T {
-        &self.0
-    }
-}
-
-pub(crate) struct CpuData {
-    pub(crate) cpu_info: UnsafePtr<i32>,
-    pub(crate) num_cpu_info: u32,
-}
-
-impl CpuData {
-    pub(crate) fn new(cpu_info: *mut i32, num_cpu_info: u32) -> Self {
-        Self {
-            cpu_info: UnsafePtr(cpu_info),
-            num_cpu_info,
-        }
-    }
-}
-
-impl Drop for CpuData {
-    fn drop(&mut self) {
-        if self.cpu_info.0.is_null() {
-            return;
-        }
-        let size = mem::size_of::<i32>() as u32 * self.num_cpu_info;
-        unsafe {
-            libc::vm_deallocate(mach_task_self(), self.cpu_info.0 as _, size as _);
-        }
-        self.cpu_info.0 = std::ptr::null_mut();
-    }
-}
+pub(crate) use crate::sys::ffi::mach::CpuData;
 
 pub(crate) struct CpuUsage {
     percent: f32,
@@ -58,7 +17,7 @@ impl CpuUsage {
     pub(crate) fn new() -> Self {
         Self {
             percent: 0.,
-            data: Arc::new(CpuData::new(std::ptr::null_mut(), 0)),
+            data: Arc::new(CpuData::empty()),
             frequency: 0,
         }
     }
@@ -97,31 +56,32 @@ impl CpuUsage {
 }
 
 #[inline]
-fn get_in_use(cpu_info: *mut i32, offset: isize) -> i64 {
-    unsafe {
-        let user = *cpu_info.offset(offset + libc::CPU_STATE_USER as isize) as i64;
-        let system = *cpu_info.offset(offset + libc::CPU_STATE_SYSTEM as isize) as i64;
-        let nice = *cpu_info.offset(offset + libc::CPU_STATE_NICE as isize) as i64;
+fn get_in_use(cpu_info: &CpuData, cpu_index: usize) -> i64 {
+    let user = cpu_info.state(cpu_index, libc::CPU_STATE_USER) as i64;
+    let system = cpu_info.state(cpu_index, libc::CPU_STATE_SYSTEM) as i64;
+    let nice = cpu_info.state(cpu_index, libc::CPU_STATE_NICE) as i64;
 
-        user.saturating_add(system).saturating_add(nice)
-    }
+    user.saturating_add(system).saturating_add(nice)
 }
 
 #[inline]
-fn get_idle(cpu_info: *mut i32, offset: isize) -> i32 {
-    unsafe { *cpu_info.offset(offset + libc::CPU_STATE_IDLE as isize) }
+fn get_idle(cpu_info: &CpuData, cpu_index: usize) -> i32 {
+    cpu_info.state(cpu_index, libc::CPU_STATE_IDLE)
 }
 
-pub(crate) fn compute_usage_of_cpu(cpu: &Cpu, cpu_info: *mut i32, offset: isize) -> f32 {
-    let old_cpu_info = cpu.inner.data().cpu_info.0;
+pub(crate) fn compute_usage_of_cpu(cpu: &Cpu, cpu_info: &CpuData, cpu_index: usize) -> f32 {
+    let old_cpu_info = cpu.inner.data();
 
-    let (in_use, idle) = if std::ptr::eq(old_cpu_info, cpu_info) {
-        (get_in_use(cpu_info, offset), get_idle(cpu_info, offset))
+    let (in_use, idle) = if old_cpu_info.same_allocation(cpu_info) {
+        (
+            get_in_use(cpu_info, cpu_index),
+            get_idle(cpu_info, cpu_index),
+        )
     } else {
-        let new_in_use = get_in_use(cpu_info, offset);
-        let old_in_use = get_in_use(old_cpu_info, offset);
-        let new_idle = get_idle(cpu_info, offset);
-        let old_idle = get_idle(old_cpu_info, offset);
+        let new_in_use = get_in_use(cpu_info, cpu_index);
+        let old_in_use = get_in_use(old_cpu_info, cpu_index);
+        let new_idle = get_idle(cpu_info, cpu_index);
+        let old_idle = get_idle(old_cpu_info, cpu_index);
 
         (
             new_in_use.saturating_sub(old_in_use),
@@ -133,29 +93,16 @@ pub(crate) fn compute_usage_of_cpu(cpu: &Cpu, cpu_info: *mut i32, offset: isize)
     if usage.is_nan() { 0. } else { usage }
 }
 
-pub(crate) fn update_cpu_usage<F: FnOnce(Arc<CpuData>, *mut i32) -> (f32, usize)>(
+pub(crate) fn update_cpu_usage<F: FnOnce(Arc<CpuData>) -> (f32, usize)>(
     port: mach_port_t,
     global_cpu: &mut CpuUsage,
     f: F,
 ) {
-    let mut num_cpu_u = 0u32;
-    let mut cpu_info: *mut i32 = std::ptr::null_mut();
-    let mut num_cpu_info = 0u32;
-
-    unsafe {
-        if host_processor_info(
-            port,
-            libc::PROCESSOR_CPU_LOAD_INFO,
-            &mut num_cpu_u,
-            &mut cpu_info,
-            &mut num_cpu_info,
-        ) == libc::KERN_SUCCESS
-        {
-            let (total_percentage, len) =
-                f(Arc::new(CpuData::new(cpu_info, num_cpu_info)), cpu_info);
-            global_cpu.set_cpu_usage(total_percentage / len as f32);
-        } else {
-            global_cpu.set_cpu_usage(0.);
-        }
+    if let Some(cpu_data) = CpuData::fetch(port) {
+        let cpu_data = Arc::new(cpu_data);
+        let (total_percentage, len) = f(cpu_data);
+        global_cpu.set_cpu_usage(total_percentage / len as f32);
+    } else {
+        global_cpu.set_cpu_usage(0.);
     }
 }

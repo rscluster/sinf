@@ -1,4 +1,3 @@
-use std::cell::UnsafeCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{DirEntry, read_dir};
@@ -18,7 +17,7 @@ use crate::{
 };
 
 use super::inner::{set_time, update_process_disk_activity};
-use super::{ProcDir, ProcIndex, ProcessBuffers, ProcessInner, Wrap};
+use super::{ProcDir, ProcIndex, ProcessBuffers, ProcessInner, SharedMut};
 
 pub(super) struct ProcAndTasks {
     pid: Pid,
@@ -62,7 +61,7 @@ pub(crate) fn refresh_procs(
     let nb_updated = AtomicUsize::new(0);
     #[cfg(feature = "gpu")]
     let now = Instant::now();
-    let mut buffers = ProcessBuffers::new(refresh_kind);
+    let mut buffers = ProcessBuffers::new();
 
     // This code visits processes listed in `/proc` and tasks listed in `/proc/[PID]/task`.
     let procs = {
@@ -80,7 +79,7 @@ pub(crate) fn refresh_procs(
             ),
         };
 
-        let proc_list = Wrap(UnsafeCell::new(proc_list));
+        let proc_list = SharedMut::new(proc_list);
 
         let get_process_data = |buffers: &mut ProcessBuffers, e: ProcAndTasks| {
             let proc_list = proc_list.get();
@@ -110,13 +109,13 @@ pub(crate) fn refresh_procs(
         // Each rayon job receives its own buffers.
         #[cfg(feature = "multithread")]
         let procs = iter(pid_iter)
-            .map_init(|| ProcessBuffers::new(refresh_kind), get_procs)
+            .map_init(ProcessBuffers::new, get_procs)
             .flatten()
-            .map_init(|| ProcessBuffers::new(refresh_kind), get_process_data)
+            .map_init(ProcessBuffers::new, get_process_data)
             .flatten();
         #[cfg(not(feature = "multithread"))]
         let procs = {
-            let mut procs_buffers = ProcessBuffers::new(refresh_kind);
+            let mut procs_buffers = ProcessBuffers::new();
             let buffers = &mut buffers;
             iter(pid_iter)
                 .flat_map(move |e| get_procs(&mut procs_buffers, e))
@@ -198,10 +197,7 @@ pub(super) fn get_proc_and_tasks(
 }
 
 pub(super) fn to_c_string(path: PathBuf) -> CString {
-    let mut path = path.into_os_string().into_vec();
-    path.push(0);
-    // SAFETY: Paths cannot contain NUL bytes, and a NUL was appended.
-    unsafe { CString::from_vec_with_nul_unchecked(path) }
+    CString::new(path.into_os_string().into_vec()).unwrap_or_default()
 }
 
 pub(super) fn get_proc_tasks(

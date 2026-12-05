@@ -2,7 +2,9 @@ use crate::{
     Group,
     common::{Gid, Uid},
 };
-use libc::{c_int, getgrgid_r, getgrouplist};
+use std::ffi::CStr;
+
+use super::ffi;
 
 pub(crate) struct UserInner {
     pub(crate) uid: Uid,
@@ -36,84 +38,19 @@ impl UserInner {
     }
 
     pub(crate) fn groups(&self) -> Vec<Group> {
-        unsafe { get_user_groups(self.c_user.as_ptr() as *const _, self.gid.0 as _) }
-    }
-}
+        let Ok(name) = CStr::from_bytes_with_nul(&self.c_user) else {
+            return Vec::new();
+        };
 
-pub(crate) unsafe fn get_group_name(
-    id: libc::gid_t,
-    buffer: &mut Vec<libc::c_char>,
-) -> Option<String> {
-    let mut g = std::mem::MaybeUninit::<libc::group>::uninit();
-    let mut tmp_ptr: *mut libc::group = std::ptr::null_mut();
-    let mut last_errno = 0;
-
-    unsafe {
-        loop {
-            if retry_eintr!(set_to_0 => last_errno => getgrgid_r(
-                id as _,
-                g.as_mut_ptr() as _,
-                buffer.as_mut_ptr(),
-                buffer.capacity() as _,
-                &mut tmp_ptr as _
-            )) != 0
-            {
-                // If memory was insufficient, enlarge the buffer.
-                if last_errno == libc::ERANGE as libc::c_int {
-                    // `set_len` must precede `Vec::reserve` for it to add capacity.
-                    buffer.set_len(buffer.capacity());
-                    buffer.reserve(2048);
-                    continue;
-                }
-                return None;
-            }
-            break;
-        }
-        // If no group has this ID, `tmp_ptr` is still NULL and must not be read.
-        if tmp_ptr.is_null() {
-            return None;
-        }
-        let g = g.assume_init();
-        super::utils::cstr_to_rust(g.gr_name)
-    }
-}
-
-pub(crate) unsafe fn get_user_groups(
-    name: *const libc::c_char,
-    group_id: libc::gid_t,
-) -> Vec<Group> {
-    let mut buffer = Vec::with_capacity(2048);
-    let mut groups = Vec::with_capacity(256);
-
-    let mut nb_groups = groups.capacity() as c_int;
-    let mut old_nb_groups = nb_groups;
-    loop {
-        unsafe {
-            if getgrouplist(name, group_id as _, groups.as_mut_ptr(), &mut nb_groups) == -1 {
-                // Prevent an infinite loop.
-                if old_nb_groups >= nb_groups {
-                    sinf_debug!(
-                        "getgrouplist failed but buffer size requested was not larger than existing buffer"
-                    );
-                    return Vec::new();
-                }
-                groups.reserve(nb_groups as usize);
-                // `reserve` may allocate more capacity than requested, which can overflow `c_int`.
-                nb_groups = groups.capacity().try_into().unwrap_or(c_int::MAX);
-                old_nb_groups = nb_groups;
-                continue;
-            }
-            groups.set_len(nb_groups as _);
-            return groups
-                .iter()
-                .filter_map(|group_id| {
-                    let name = get_group_name(*group_id as _, &mut buffer)?;
-                    Some(Group {
-                        inner: crate::GroupInner::new(Gid(*group_id as _), name),
-                    })
+        ffi::users::user_group_ids(name, self.gid.0)
+            .into_iter()
+            .filter_map(|group_id| {
+                let name = ffi::users::group_name(group_id)?;
+                Some(Group {
+                    inner: crate::GroupInner::new(Gid(group_id as _), name),
                 })
-                .collect();
-        }
+            })
+            .collect()
     }
 }
 
@@ -175,10 +112,7 @@ pub(crate) fn new_users() -> Result<Vec<crate::User>, crate::Error> {
 mod tests {
     #[test]
     fn test_get_group_name() {
-        let mut buffer = Vec::with_capacity(2048);
-        unsafe {
-            // The call must not crash; `4242424` is assumed to match no existing group ID.
-            assert_eq!(super::get_group_name(4242424, &mut buffer), None);
-        }
+        // The call must not crash; `4242424` is assumed to match no existing group ID.
+        assert_eq!(crate::platform::unix::ffi::users::group_name(4242424), None);
     }
 }

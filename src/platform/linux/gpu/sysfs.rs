@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
@@ -97,18 +96,4 @@ pub(super) fn get_amd_info(gpu: &mut GpuInner, buffer: &mut String, path: &Path)
         gpu.total_memory = buffer.trim().parse::<u64>().ok();
     }
     gpu.updated = true;
-}
-
-pub(super) fn convert_to_string(data: &[libc::c_char]) -> Option<String> {
-    data.split(|c| *c == 0).next().map(|s| unsafe {
-        let s: &[u8] = std::slice::from_raw_parts(s.as_ptr() as *const u8, s.len());
-        String::from_utf8_lossy(s).into_owned()
-    })
-}
-
-pub(super) fn convert_to_str(data: &[libc::c_char]) -> Option<Cow<'_, str>> {
-    data.split(|c| *c == 0).next().map(|s| unsafe {
-        let s: &[u8] = std::slice::from_raw_parts(s.as_ptr() as *const u8, s.len());
-        String::from_utf8_lossy(s)
-    })
 }

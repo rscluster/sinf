@@ -1,14 +1,14 @@
-use std::cell::UnsafeCell;
 use std::collections::HashSet;
 use std::ffi::{CStr, OsString};
 use std::fs::File;
 use std::io::Read;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 #[cfg(feature = "gpu")]
 use std::time::Instant;
 
-use crate::{Gid, Pid, ProcessRefreshKind, ProcessStatus, ThreadKind, Uid};
+use crate::sys::ffi::process as process_ffi;
+use crate::{Gid, Pid, ProcessStatus, ThreadKind, Uid};
 
 #[allow(dead_code)]
 #[repr(usize)]
@@ -98,26 +98,12 @@ struct ProcessBuffers {
 }
 
 impl ProcessBuffers {
-    #[allow(clippy::uninit_vec)]
-    fn new(
-        #[cfg_attr(not(feature = "gpu"), allow(unused_variables))] refresh_kind: ProcessRefreshKind,
-    ) -> Self {
+    fn new() -> Self {
         Self {
             buf: Vec::with_capacity(16_384),
             path: PathBuf::new(),
             #[cfg(feature = "gpu")]
-            dents: {
-                if refresh_kind.gpu_usage() || refresh_kind.gpu_memory() {
-                    let mut data = Vec::with_capacity(std::mem::size_of::<libc::dirent64>() * 20);
-                    // SAFETY: syscalls write `data`, so no explicit initialization is needed.
-                    unsafe {
-                        data.set_len(data.capacity());
-                    }
-                    data
-                } else {
-                    Vec::new()
-                }
-            },
+            dents: Vec::new(),
         }
     }
 }
@@ -134,51 +120,14 @@ impl<'a> ProcDir<'a> {
     }
 
     fn dir_fd(&mut self) -> Option<&OwnedFd> {
-        if let Some(ref dir_fd) = self.dir_fd {
-            return Some(dir_fd);
+        if self.dir_fd.is_none() {
+            self.dir_fd = process_ffi::open_dir(self.path);
         }
-        let fd = retry_eintr!(unsafe {
-            libc::open(
-                self.path.as_ptr(),
-                libc::O_RDONLY
-                    | libc::O_PATH
-                    | libc::O_DIRECTORY
-                    | libc::O_CLOEXEC
-                    | libc::O_NOFOLLOW,
-            )
-        });
-        if fd < 0 {
-            sinf_debug!(
-                "failed to open {:?}: {:?}",
-                self.path,
-                std::io::Error::last_os_error()
-            );
-            return None;
-        }
-        // SAFETY: `fd` was just opened and is not owned elsewhere.
-        self.dir_fd = unsafe { Some(OwnedFd::from_raw_fd(fd)) };
         self.dir_fd.as_ref()
     }
 
     fn open(&mut self, name: &CStr) -> Option<File> {
-        let dir_fd = self.dir_fd()?;
-        let fd = retry_eintr!(unsafe {
-            libc::openat(
-                dir_fd.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-            )
-        });
-        if fd < 0 {
-            sinf_debug!(
-                "Failed to open file {name:?}: {:?}",
-                std::io::Error::last_os_error()
-            );
-            None
-        } else {
-            // SAFETY: `fd` was just opened and is not owned elsewhere.
-            Some(unsafe { File::from_raw_fd(fd) })
-        }
+        process_ffi::open_file_at(self.dir_fd()?, name)
     }
 
     /// Reads the whole content of `name` into `buf`, replacing its previous content.
@@ -197,51 +146,10 @@ impl<'a> ProcDir<'a> {
 
     /// Reads the target of the link `name` into `buf`, replacing its previous content.
     fn read_link<'b>(&mut self, name: &CStr, buf: &'b mut Vec<u8>) -> Option<&'b [u8]> {
-        let dir_fd = self.dir_fd()?;
-        buf.clear();
-        if buf.len() < 256 {
-            buf.reserve(256);
-        }
-        loop {
-            let read = unsafe {
-                libc::readlinkat(
-                    dir_fd.as_raw_fd(),
-                    name.as_ptr(),
-                    buf.as_mut_ptr() as *mut _,
-                    buf.capacity(),
-                )
-            };
-            if read < 0 {
-                sinf_debug!(
-                    "failed to read link {name:?} in {:?}: {:?}",
-                    self.path,
-                    std::io::Error::last_os_error(),
-                );
-                return None;
-            }
-            let read = read as usize;
-            if read < buf.capacity() {
-                // SAFETY: `readlinkat` initialized exactly the first `read` bytes.
-                unsafe { buf.set_len(read) };
-                return Some(buf);
-            }
-            // The link may have been truncated; retry with a larger buffer.
-            buf.reserve(buf.capacity() * 2);
-        }
+        process_ffi::read_link_at(self.dir_fd()?, name, buf)?;
+        Some(buf)
     }
 }
-
-struct Wrap<'a, T>(UnsafeCell<&'a mut T>);
-
-impl<'a, T> Wrap<'a, T> {
-    fn get(&self) -> &'a mut T {
-        unsafe { *(self.0.get()) }
-    }
-}
-
-#[allow(clippy::non_send_fields_in_send_ty)]
-unsafe impl<T> Send for Wrap<'_, T> {}
-unsafe impl<T> Sync for Wrap<'_, T> {}
 
 mod extra;
 #[cfg(feature = "gpu")]
@@ -256,6 +164,7 @@ mod tests;
 
 pub(crate) use self::inner::compute_cpu_usage;
 pub(crate) use self::refresh::refresh_procs;
+pub(crate) use crate::sys::ffi::SharedMut;
 
 #[cfg(all(feature = "fuzzing", target_os = "linux"))]
 pub(crate) fn fuzz_parse_stat(data: &[u8]) {

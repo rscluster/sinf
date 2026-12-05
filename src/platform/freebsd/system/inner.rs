@@ -1,4 +1,10 @@
 use super::*;
+use crate::sys::ffi::process::{KInfoProc, Kvm, WrapMap};
+use crate::sys::ffi::system::{
+    difftime, get_sys_value_str, get_system_info, load_average, now_secs,
+};
+use crate::sys::utils::c_buf_to_os_string;
+use std::path::Path;
 
 impl SystemInner {
     pub(crate) fn new() -> Result<Self, Error> {
@@ -49,7 +55,7 @@ impl SystemInner {
         processes_to_update: ProcessesToUpdate<'_>,
         refresh_kind: ProcessRefreshKind,
     ) -> usize {
-        unsafe { self.refresh_procs(processes_to_update, refresh_kind) }
+        self.refresh_procs(processes_to_update, refresh_kind)
     }
 
     // Shared portion; move it into a common file to avoid duplication.
@@ -103,84 +109,64 @@ impl SystemInner {
     }
 
     pub(crate) fn uptime() -> Result<u64, Error> {
-        unsafe {
-            let csec = libc::time(std::ptr::null_mut());
-
-            Ok(libc::difftime(csec, Self::boot_time()? as _) as u64)
-        }
+        Ok(difftime(now_secs(), Self::boot_time()? as _) as u64)
     }
 
     pub(crate) fn boot_time() -> Result<u64, Error> {
-        boot_time()
+        crate::platform::bsd::ffi::system::boot_time()
     }
 
     pub(crate) fn load_average() -> Result<LoadAvg, Error> {
-        let mut loads = vec![0f64; 3];
-        unsafe {
-            if libc::getloadavg(loads.as_mut_ptr(), 3) == -1 {
-                Err(Error::from("getloadavg failed"))
-            } else {
-                Ok(LoadAvg {
-                    one: loads[0],
-                    five: loads[1],
-                    fifteen: loads[2],
-                })
-            }
+        match load_average() {
+            Some(loads) => Ok(LoadAvg {
+                one: loads[0],
+                five: loads[1],
+                fifteen: loads[2],
+            }),
+            None => Err(Error::from("getloadavg failed")),
         }
     }
 
     pub(crate) fn name() -> Result<String, Error> {
         let mut os_type: [c_int; 2] = [0; 2];
-        unsafe {
-            init_mib(b"kern.ostype\0", &mut os_type);
-            Ok(get_system_info(&os_type).unwrap_or_else(|| "FreeBSD".to_owned()))
-        }
+        init_mib(b"kern.ostype\0", &mut os_type);
+        Ok(get_system_info(&os_type).unwrap_or_else(|| "FreeBSD".to_owned()))
     }
 
     pub(crate) fn os_version() -> Result<String, Error> {
         let mut os_release: [c_int; 2] = [0; 2];
-        unsafe {
-            init_mib(b"kern.osrelease\0", &mut os_release);
-            // Returns values such as "13.0-RELEASE"; keep everything before the "-".
-            match get_system_info(&os_release)
-                .and_then(|s| s.split('-').next().map(|s| s.to_owned()))
-            {
-                Some(info) => Ok(info),
-                None => Err(Error::Other("failed to retrieve OS version".into())),
-            }
+        init_mib(b"kern.osrelease\0", &mut os_release);
+        // Returns values such as "13.0-RELEASE"; keep everything before the "-".
+        match get_system_info(&os_release).and_then(|s| s.split('-').next().map(|s| s.to_owned())) {
+            Some(info) => Ok(info),
+            None => Err(Error::Other("failed to retrieve OS version".into())),
         }
     }
 
     pub(crate) fn long_os_version() -> Result<String, Error> {
         let mut os_release: [c_int; 2] = [0; 2];
-        unsafe {
-            init_mib(b"kern.version\0", &mut os_release);
-            match get_system_info(&os_release) {
-                Some(info) => Ok(info),
-                None => Err(Error::Other("failed to retrieve long OS version".into())),
-            }
+        init_mib(b"kern.version\0", &mut os_release);
+        match get_system_info(&os_release) {
+            Some(info) => Ok(info),
+            None => Err(Error::Other("failed to retrieve long OS version".into())),
         }
     }
 
     pub(crate) fn host_name() -> Result<String, Error> {
         let mut hostname: [c_int; 2] = [0; 2];
-        unsafe {
-            init_mib(b"kern.hostname\0", &mut hostname);
-            match get_system_info(&hostname) {
-                Some(info) => Ok(info),
-                None => Err(Error::Other("failed to retrieve host name".into())),
-            }
+        init_mib(b"kern.hostname\0", &mut hostname);
+        match get_system_info(&hostname) {
+            Some(info) => Ok(info),
+            None => Err(Error::Other("failed to retrieve host name".into())),
         }
     }
 
     pub(crate) fn kernel_version() -> Result<String, Error> {
-        unsafe {
-            let mut kern_version: libc::c_int = 0;
-            if get_sys_value_by_name(b"kern.osrevision\0", &mut kern_version) {
-                Ok(kern_version.to_string())
-            } else {
-                Err(Error::Other("failed to retrieve kernel version".into()))
-            }
+        let mut kern_version: libc::c_int = 0;
+        if get_sys_value_by_name(b"kern.osrevision\0", &mut kern_version) {
+            Ok(kern_version.to_string())
+        } else {
+            Err(Error::Other("failed to retrieve kernel version".into()))
         }
     }
 
@@ -200,37 +186,33 @@ impl SystemInner {
         let mut arch_str: [libc::c_char; 32] = [0; 32];
         let mib = [libc::CTL_HW as _, libc::HW_MACHINE as _];
 
-        unsafe { get_sys_value_str(&mib, &mut arch_str).and_then(|arch| arch.into_string().ok()) }
+        get_sys_value_str(&mib, &mut arch_str).and_then(|arch| arch.into_string().ok())
     }
 
     pub(crate) fn physical_core_count() -> Result<usize, Error> {
         let mut physical_core_count: u32 = 0;
 
-        unsafe {
-            if get_sys_value_by_name(b"hw.ncpu\0", &mut physical_core_count) {
-                Ok(physical_core_count as _)
-            } else {
-                Err(Error::Other(
-                    "failed to retrieve physical core count".into(),
-                ))
-            }
+        if get_sys_value_by_name(b"hw.ncpu\0", &mut physical_core_count) {
+            Ok(physical_core_count as _)
+        } else {
+            Err(Error::Other(
+                "failed to retrieve physical core count".into(),
+            ))
         }
     }
 
     pub(crate) fn open_files_limit() -> Result<usize, Error> {
         let mut value = 0u32;
-        unsafe {
-            if get_sys_value_by_name(b"kern.maxfilesperproc\0", &mut value) {
-                Ok(value as _)
-            } else {
-                Err(Error::Other("failed to retrieve open files limit".into()))
-            }
+        if get_sys_value_by_name(b"kern.maxfilesperproc\0", &mut value) {
+            Ok(value as _)
+        } else {
+            Err(Error::Other("failed to retrieve open files limit".into()))
         }
     }
 }
 
 impl SystemInner {
-    unsafe fn refresh_procs(
+    fn refresh_procs(
         &mut self,
         processes_to_update: ProcessesToUpdate<'_>,
         refresh_kind: ProcessRefreshKind,
@@ -241,38 +223,34 @@ impl SystemInner {
             _ => (libc::KERN_PROC_PROC, 0),
         };
 
-        let Some(kd) = self.system_info.get_kd() else {
+        let Some(kd) = self.system_info.take_kd() else {
             return 0;
         };
-        let mut count = 0;
-        let kvm_procs = unsafe { libc::kvm_getprocs(kd.as_ptr(), op, arg, &mut count) };
-        if count < 1 {
+        let Some(kvm_procs) = kd.processes(op, arg) else {
             sinf_debug!("kvm_getprocs returned nothing...");
+            self.system_info.kd = Some(kd);
             return 0;
-        }
-        if kvm_procs.is_null() {
-            sinf_debug!("kvm process list is null");
-            return 0;
-        }
+        };
 
         #[inline(always)]
-        fn real_filter(e: &libc::kinfo_proc, filter: &[Pid]) -> bool {
+        fn real_filter(e: &KInfoProc, filter: &[Pid]) -> bool {
             filter.contains(&Pid(e.ki_pid))
         }
 
         #[inline(always)]
-        fn empty_filter(_e: &libc::kinfo_proc, _filter: &[Pid]) -> bool {
+        fn empty_filter(_e: &KInfoProc, _filter: &[Pid]) -> bool {
             true
         }
 
         #[allow(clippy::type_complexity)]
         let (filter, filter_callback): (
             &[Pid],
-            &(dyn Fn(&libc::kinfo_proc, &[Pid]) -> bool + Sync + Send),
+            &(dyn Fn(&KInfoProc, &[Pid]) -> bool + Sync + Send),
         ) = match processes_to_update {
             ProcessesToUpdate::All => (&[], &empty_filter),
             ProcessesToUpdate::Some(pids) => {
                 if pids.is_empty() {
+                    self.system_info.kd = Some(kd);
                     return 0;
                 }
                 (pids, &real_filter)
@@ -287,67 +265,63 @@ impl SystemInner {
             #[cfg(not(feature = "multithread"))]
             use std::iter::Iterator as IterTrait;
 
-            unsafe {
-                let kvm_procs: &mut [utils::KInfoProc] =
-                    std::slice::from_raw_parts_mut(kvm_procs as _, count as _);
+            let kvm_procs = kvm_procs.as_slice();
+            let fscale = self.system_info.fscale;
+            let page_size = self.system_info.page_size as isize;
+            let now = get_now();
+            let proc_list = WrapMap::new(&mut self.process_list);
 
-                let fscale = self.system_info.fscale;
-                let page_size = self.system_info.page_size as isize;
-                let now = get_now();
-                let proc_list = utils::WrapMap(UnsafeCell::new(&mut self.process_list));
-
-                IterTrait::filter_map(crate::support::utils::into_iter(kvm_procs), |kproc| {
-                    if !filter_callback(kproc, filter) {
-                        return None;
-                    }
-                    let ret = crate::sys::process::get_process_data(
-                        kproc,
-                        &proc_list,
-                        page_size,
-                        fscale,
-                        now,
-                        refresh_kind,
-                    )
-                    .ok()?;
-                    nb_updated.fetch_add(1, Ordering::Relaxed);
-                    ret
-                })
-                .collect::<Vec<_>>()
-            }
+            IterTrait::filter_map(crate::support::utils::into_iter(kvm_procs), |kproc| {
+                if !filter_callback(kproc, filter) {
+                    return None;
+                }
+                let ret = crate::sys::process::get_process_data(
+                    kproc,
+                    &proc_list,
+                    page_size,
+                    fscale,
+                    now,
+                    refresh_kind,
+                )
+                .ok()?;
+                nb_updated.fetch_add(1, Ordering::Relaxed);
+                ret
+            })
+            .collect::<Vec<_>>()
         };
 
         for process in new_processes {
             self.process_list.insert(process.inner.pid, process);
         }
-        unsafe {
-            let kvm_procs: &mut [utils::KInfoProc] =
-                std::slice::from_raw_parts_mut(kvm_procs as _, count as _);
 
-            for kproc in kvm_procs {
-                if let Some(process) = self.process_list.get_mut(&Pid(kproc.ki_pid)) {
-                    add_missing_proc_info(&mut self.system_info, kproc, process, refresh_kind, kd);
-                }
+        let Some(kvm_procs) = kd.processes(op, arg) else {
+            self.system_info.kd = Some(kd);
+            return nb_updated.into_inner();
+        };
+        for kproc in kvm_procs.as_slice() {
+            if let Some(process) = self.process_list.get_mut(&Pid(kproc.ki_pid)) {
+                add_missing_proc_info(&mut self.system_info, kproc, process, refresh_kind, &kd);
             }
         }
+        self.system_info.kd = Some(kd);
         nb_updated.into_inner()
     }
 }
 
-unsafe fn add_missing_proc_info(
+fn add_missing_proc_info(
     system_info: &mut SystemInfo,
-    kproc: &libc::kinfo_proc,
+    kproc: &KInfoProc,
     proc_: &mut Process,
     refresh_kind: ProcessRefreshKind,
-    kd: NonNull<libc::kvm_t>,
+    kd: &Kvm,
 ) {
     {
-        let kd = kd.as_ptr();
         let proc_inner = &mut proc_.inner;
         let cmd_needs_update = refresh_kind
             .cmd()
             .needs_update(|| proc_inner.cmd.is_empty());
         if proc_inner.name.is_empty() || cmd_needs_update {
-            let cmd = unsafe { from_cstr_array(libc::kvm_getargv(kd, kproc, 0) as _) };
+            let cmd = kd.argv(kproc);
 
             if !cmd.is_empty() {
                 // First, try to retrieve the name from the command line.
@@ -361,10 +335,8 @@ unsafe fn add_missing_proc_info(
                 }
             }
         }
-        unsafe {
-            get_exe(&mut proc_inner.exe, proc_inner.pid, refresh_kind);
-            system_info.get_proc_missing_info(kproc, proc_inner, refresh_kind);
-        }
+        get_exe(&mut proc_inner.exe, proc_inner.pid, refresh_kind);
+        system_info.get_proc_missing_info(kproc, proc_inner, refresh_kind);
         if proc_inner.name.is_empty() {
             // The name can be cut short because the `ki_comm` field size is limited, so the command line is preferred whenever possible.
             proc_inner.name = c_buf_to_os_string(&kproc.ki_comm);
@@ -373,7 +345,7 @@ unsafe fn add_missing_proc_info(
             .environ()
             .needs_update(|| proc_inner.environ.is_empty())
         {
-            proc_inner.environ = unsafe { from_cstr_array(libc::kvm_getenvv(kd, kproc, 0) as _) };
+            proc_inner.environ = kd.environ(kproc);
         }
     }
 }

@@ -1,33 +1,9 @@
-use std::mem::zeroed;
-
-use windows::Win32::Foundation::{FILETIME, HANDLE};
-use windows::Win32::System::Threading::GetProcessTimes;
+use crate::sys::ffi::HandleWrapper;
+use crate::sys::ffi::process::process_times;
 
 #[inline]
 pub(super) fn check_sub(a: u64, b: u64) -> u64 {
     if a < b { a } else { a - b }
-}
-
-#[inline(always)]
-pub(super) const fn filetime_to_u64(ft: FILETIME) -> u64 {
-    ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64)
-}
-
-#[inline]
-pub(super) unsafe fn get_process_times(handle: HANDLE) -> u64 {
-    unsafe {
-        let mut fstart: FILETIME = zeroed();
-        let mut x = zeroed();
-
-        let _err = GetProcessTimes(
-            handle,
-            &mut fstart as *mut FILETIME,
-            &mut x as *mut FILETIME,
-            &mut x as *mut FILETIME,
-            &mut x as *mut FILETIME,
-        );
-        filetime_to_u64(fstart)
-    }
 }
 
 #[inline]
@@ -36,11 +12,9 @@ fn compute_start(process_times: u64) -> u64 {
     (process_times / 10_000_000).saturating_sub(11_644_473_600)
 }
 
-pub(super) fn get_start_and_run_time(handle: HANDLE, now: u64) -> (u64, u64) {
-    unsafe {
-        let process_times = get_process_times(handle);
-        let start = compute_start(process_times);
-        let run_time = check_sub(now, start);
-        (start, run_time)
-    }
+pub(super) fn get_start_and_run_time(handle: &HandleWrapper, now: u64) -> (u64, u64) {
+    let process_times = process_times(handle).map_or(0, |times| times.creation);
+    let start = compute_start(process_times);
+    let run_time = check_sub(now, start);
+    (start, run_time)
 }

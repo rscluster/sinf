@@ -1,6 +1,7 @@
 use crate::Error;
 
-use super::ffi::{SMBIOSBaseboardInformation, get_smbios_table, parse_smbios, string_value};
+use super::ffi::{SMBIOSBaseboardInformation, get_smbios_table};
+use super::smbios::{parse_smbios, string_value};
 
 pub(crate) struct MotherboardInner {
     smbios_table: Vec<u8>,

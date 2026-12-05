@@ -1,13 +1,13 @@
 use crate::Error;
+use crate::sys::ffi::system::sysctl_string;
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
 use crate::sys::io_platform;
-use crate::sys::utils::get_sysctl_str;
 
 pub(crate) struct ProductInner;
 
 impl ProductInner {
     pub(crate) fn family() -> Result<String, Error> {
-        get_sysctl_str(b"hw.model\0")
+        sysctl_string(b"hw.model\0")
             .ok_or_else(|| Error::Other("failed to retrieve product family".into()))
     }
 

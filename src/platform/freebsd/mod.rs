@@ -60,7 +60,12 @@ cfg_select! {
     _ => {}
 }
 
-#[cfg(any(feature = "disk", feature = "system"))]
+#[cfg(any(
+    feature = "component",
+    feature = "disk",
+    feature = "network",
+    feature = "system"
+))]
 pub mod ffi;
 
 // Kept visible so rustfmt can format these modules.

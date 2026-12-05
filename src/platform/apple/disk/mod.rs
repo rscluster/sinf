@@ -1,6 +1,3 @@
-mod autorelease;
-#[cfg(target_os = "macos")]
-mod bsd_name;
 mod inner;
 mod list;
 mod new;
@@ -9,15 +6,12 @@ mod properties;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use objc2_core_foundation::{CFRetained, CFURL};
-use objc2_io_kit as _;
+use objc2_core_foundation::CFURL;
 
+use crate::sys::ffi::disk::VolumeUrl;
 use crate::{Disk, DiskKind, DiskRefreshKind, DisksInner, Error};
 
-use self::autorelease::with_autorelease;
 use self::list::get_list;
-#[cfg(target_os = "macos")]
-pub(crate) use self::properties::{get_int_value, get_str_value};
 
 pub(crate) struct DiskInner {
     pub(crate) type_: DiskKind,
@@ -27,7 +21,7 @@ pub(crate) struct DiskInner {
     bsd_name: Option<Vec<u8>>,
     pub(crate) file_system: OsString,
     pub(crate) mount_point: PathBuf,
-    volume_url: CFRetained<CFURL>,
+    volume_url: VolumeUrl,
     pub(crate) total_space: u64,
     pub(crate) available_space: u64,
     pub(crate) is_removable: bool,
@@ -51,11 +45,7 @@ impl Default for DiskInner {
             bsd_name: None,
             file_system: OsString::new(),
             mount_point: PathBuf::new(),
-            volume_url: unsafe {
-                let path = b"/\0";
-                CFURL::from_file_system_representation(None, path.as_ptr(), 1, true)
-                    .expect("failed to create a test CFURL")
-            },
+            volume_url: VolumeUrl::for_test(),
             total_space: 0,
             available_space: 0,
             is_removable: false,
@@ -70,8 +60,11 @@ impl Default for DiskInner {
     }
 }
 
-// Required because the `volume_url` type (`CFURL` contains an `*const UnsafeCell`).
-unsafe impl Send for DiskInner {}
+impl DiskInner {
+    fn url(&self) -> &CFURL {
+        self.volume_url.as_url()
+    }
+}
 
 impl DisksInner {
     pub(crate) fn new() -> Result<Self, Error> {
@@ -85,12 +78,11 @@ impl DisksInner {
         remove_not_listed_disks: bool,
         refresh_kind: DiskRefreshKind,
     ) {
-        unsafe {
-            // SAFETY: No Objective-C objects are kept around, because this code makes no direct Objective-C calls.
-            with_autorelease(|| {
-                get_list(&mut self.disks, refresh_kind);
-            })
-        }
+        // SAFETY: No Objective-C objects are kept around, because this code makes no direct
+        // Objective-C calls.
+        crate::sys::ffi::with_autorelease(|| {
+            get_list(&mut self.disks, refresh_kind);
+        });
 
         if remove_not_listed_disks {
             self.disks.retain_mut(|disk| {

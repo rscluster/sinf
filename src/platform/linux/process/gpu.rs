@@ -1,22 +1,17 @@
-use super::*;
-
 use std::collections::HashMap;
-use std::os::fd::FromRawFd;
 use std::time::Instant;
 
-use super::{GpuInfo, ProcDir, ProcessBuffers, Wrap};
+use super::refresh::parse_ascii_checked_u64;
+use super::{GpuInfo, ProcDir, ProcessBuffers, SharedMut};
+use crate::sys::ffi::process::{self as process_ffi, Dir};
 use crate::{Pid, Process, ProcessRefreshKind};
-use std::mem::MaybeUninit;
 
 const DRM_MAJOR: u32 = 226; // Devices under `/dev/dri/*`.
 const ACCEL_MAJOR: u32 = 261; // Devices under `/dev/accel/*`.
 
 // The `unshare` function can give a thread a different fd table from its parent.
 pub(super) fn same_fd_table(pid1: Pid, pid2: Pid) -> bool {
-    // FIXME: Remove once `libc` defines this constant.
-    const KCMP_FILES: libc::c_int = 2;
-
-    unsafe { libc::syscall(libc::SYS_kcmp, pid1.0, pid2.0, KCMP_FILES, 0, 0) == 0 }
+    process_ffi::same_fd_table(pid1.0, pid2.0)
 }
 
 // Threads that share their parent's fd table are not refreshed separately, since the result would be a duplicate.
@@ -27,7 +22,7 @@ pub(super) fn update_threads_gpu_info(
     buffers: &mut ProcessBuffers,
 ) {
     // As in `refresh_procs`, `proc_list` must be accessed from two places at once.
-    let proc_list = Wrap(UnsafeCell::new(proc_list));
+    let proc_list = SharedMut::new(proc_list);
     for p in proc_list.get().values_mut() {
         let p = &mut p.inner;
         if !p.updated || !p.gpu_info.share_parent_fd_table {
@@ -65,126 +60,6 @@ pub(super) fn update_threads_gpu_info(
     }
 }
 
-#[inline(always)]
-#[allow(clippy::unnecessary_cast)]
-fn is_gpu_device(
-    dir: &Dir,
-    file_name: &[libc::c_char],
-    stat: &mut MaybeUninit<libc::stat>,
-) -> bool {
-    unsafe {
-        // Flags must be 0 so that the target of the `/proc/<pid>/fd` symlink is inspected.
-        if libc::fstatat(dir.dir_fd, file_name.as_ptr(), stat.as_mut_ptr(), 0) != 0 {
-            return false;
-        }
-
-        let stat = stat.assume_init_ref();
-        ((stat.st_mode as u32) & libc::S_IFMT as u32) == libc::S_IFCHR as u32
-            && matches!(
-                libc::major(stat.st_rdev as libc::dev_t) as u32,
-                DRM_MAJOR | ACCEL_MAJOR
-            )
-    }
-}
-
-struct Dir {
-    dir_fd: libc::c_int,
-}
-
-impl Dir {
-    fn open(proc_dir: &mut ProcDir<'_>, name: &CStr) -> Option<Self> {
-        let proc_dir_fd = proc_dir.dir_fd()?;
-        unsafe {
-            let dir_fd = retry_eintr!(libc::openat(
-                proc_dir_fd.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC,
-            ));
-            if dir_fd < 0 {
-                None
-            } else {
-                Some(Self { dir_fd })
-            }
-        }
-    }
-
-    fn update_dents_buf(&self, buf: &mut [u8]) -> Result<Option<usize>, ()> {
-        unsafe {
-            let read = libc::syscall(
-                libc::SYS_getdents64,
-                self.dir_fd,
-                buf.as_mut_ptr() as *mut _,
-                buf.len() as libc::c_int,
-            );
-            if read < 0 {
-                sinf_debug!("getdents64 failed");
-                Err(())
-            } else if read == 0 {
-                Ok(None)
-            } else {
-                Ok(Some(read as usize))
-            }
-        }
-    }
-
-    fn iter<'a>(&'a self, buf: &'a mut Vec<u8>) -> Result<Option<DirIter<'a>>, ()> {
-        if let Some(read) = self.update_dents_buf(buf)? {
-            Ok(Some(DirIter {
-                read,
-                pos: 0,
-                dir: self,
-                buf,
-            }))
-        } else {
-            Ok(None)
-        }
-    }
-}
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        unsafe {
-            libc::close(self.dir_fd);
-        }
-    }
-}
-
-struct DirIter<'a> {
-    pos: usize,
-    read: usize,
-    dir: &'a Dir,
-    // An array instead of a `Vec` causes unaligned memory errors while iterating the `dirent64` entries.
-    buf: &'a mut Vec<u8>,
-}
-
-impl<'a> Iterator for DirIter<'a> {
-    type Item = &'a [libc::c_char];
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            unsafe {
-                if self.pos >= self.read {
-                    if let Ok(Some(read)) = self.dir.update_dents_buf(self.buf) {
-                        self.read = read;
-                        self.pos = 0;
-                    } else {
-                        // Reached the end.
-                        return None;
-                    }
-                }
-                let dir_entry = self.buf.as_ptr().add(self.pos) as *const libc::dirent64;
-                let dir_entry = &*dir_entry;
-                self.pos += dir_entry.d_reclen as usize;
-
-                // The name should contain only digits, but this filter also works well.
-                if dir_entry.d_name[0] != b'.' as libc::c_char {
-                    return Some(&dir_entry.d_name);
-                }
-            }
-        }
-    }
-}
-
 // A future option is to compute total % usage for non-AMD, non-NVIDIA GPUs by summing all process GPU time.
 pub(super) fn compute_gpu_usage(
     proc_dir: &mut ProcDir<'_>,
@@ -193,10 +68,12 @@ pub(super) fn compute_gpu_usage(
     refresh_kind: ProcessRefreshKind,
     buffers: &mut ProcessBuffers,
 ) {
-    use std::fs::File;
     use std::io::Read;
 
-    let Some(fd_dir) = Dir::open(proc_dir, c"fd") else {
+    let Some(proc_dir_fd) = proc_dir.dir_fd() else {
+        return;
+    };
+    let Some(fd_dir) = Dir::open_at(proc_dir_fd, c"fd") else {
         return;
     };
     // Most processes have no GPU file descriptor, so `fdinfo` is opened only after one is found.
@@ -205,50 +82,43 @@ pub(super) fn compute_gpu_usage(
     let mut total_time: u64 = 0;
     let mut total_memory: u64 = 0;
     let mut found_memory = false;
-    if let Ok(Some(dir_iter)) = fd_dir.iter(&mut buffers.dents) {
-        let mut stat = MaybeUninit::<libc::stat>::uninit();
+    if let Some(dir_iter) = fd_dir.entries(&mut buffers.dents) {
         // `drm-pdev` is present only for PCI GPUs.
         let mut gpus: Vec<(Vec<u8>, Option<Vec<u8>>)> = Vec::new();
 
         for file_name in dir_iter {
-            if !is_gpu_device(&fd_dir, file_name, &mut stat) {
+            if !matches!(
+                fd_dir.char_device_major(file_name),
+                Some(DRM_MAJOR | ACCEL_MAJOR)
+            ) {
                 continue;
             }
-            let fdinfo_dir_fd = match fdinfo_dir {
-                Some(ref dir) => dir.dir_fd,
-                None => {
-                    let Some(dir) = Dir::open(proc_dir, c"fdinfo") else {
-                        return;
-                    };
-                    fdinfo_dir.insert(dir).dir_fd
-                }
+            if fdinfo_dir.is_none() {
+                let Some(proc_dir_fd) = proc_dir.dir_fd() else {
+                    return;
+                };
+                let Some(dir) = Dir::open_at(proc_dir_fd, c"fdinfo") else {
+                    return;
+                };
+                fdinfo_dir = Some(dir);
+            }
+            let Some(fdinfo_dir) = fdinfo_dir.as_ref() else {
+                continue;
             };
-            let buf = unsafe {
-                let fd = retry_eintr!(libc::openat(
-                    fdinfo_dir_fd,
-                    file_name.as_ptr(),
-                    libc::O_RDONLY,
-                ));
-                if fd < 0 {
-                    continue;
-                }
-                // 4096 is the limit used by htop.
-                const BUF_SIZE: usize = 4096;
-                let buf = &mut buffers.buf;
-                if buf.len() < BUF_SIZE {
-                    assert!(buf.capacity() > BUF_SIZE);
-                    // SAFETY: `ProcessBuffers::buf` is created with a capacity of `16_384`, so the length stays within the allocation.
-                    buf.set_len(BUF_SIZE);
-                }
-                if let mut file = File::from_raw_fd(fd)
-                    // Pass a slice of at most `BUF_SIZE` so no more than necessary is read.
-                    && let Ok(read) = file.read(&mut buf[..BUF_SIZE])
-                {
-                    &buf[..read]
-                } else {
-                    continue;
-                }
+            let Some(mut file) = fdinfo_dir.open_file(file_name) else {
+                continue;
             };
+            // 4096 is the limit used by htop.
+            const BUF_SIZE: usize = 4096;
+            let buf = &mut buffers.buf;
+            if buf.len() < BUF_SIZE {
+                buf.resize(BUF_SIZE, 0);
+            }
+            // Pass a slice of at most `BUF_SIZE` so no more than necessary is read.
+            let Ok(read) = file.read(&mut buf[..BUF_SIZE]) else {
+                continue;
+            };
+            let buf = &buf[..read];
             let mut gpu_id = None;
             let mut pci = None;
             let mut gpu_time: Option<u64> = None;
@@ -346,4 +216,4 @@ pub(super) fn compute_gpu_usage(
     }
 }
 
-use super::refresh::{parse_ascii_checked_u64, to_c_string};
+use super::refresh::to_c_string;

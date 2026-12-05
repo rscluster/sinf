@@ -62,7 +62,9 @@ impl fmt::Display for ProcessStatus {
 impl ProcessInner {
     pub(crate) fn kill_with(&self, signal: Signal) -> Option<bool> {
         let c_signal = crate::platform::bsd::system_common::convert_signal(signal)?;
-        unsafe { Some(libc::kill(self.pid.0, c_signal) == 0) }
+        Some(crate::platform::bsd::ffi::process::kill_process(
+            self.pid, c_signal,
+        ))
     }
 
     pub(crate) fn name(&self) -> &OsStr {
@@ -150,14 +152,7 @@ impl ProcessInner {
     }
 
     pub(crate) fn session_id(&self) -> Option<Pid> {
-        unsafe {
-            let session_id = libc::getsid(self.pid.0);
-            if session_id < 0 {
-                None
-            } else {
-                Some(Pid(session_id))
-            }
-        }
+        crate::platform::bsd::ffi::process::session_id(self.pid)
     }
 
     pub(crate) fn switch_updated(&mut self) -> bool {

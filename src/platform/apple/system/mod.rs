@@ -2,7 +2,6 @@ use crate::sys::cpu::*;
 use crate::sys::ffi;
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
 use crate::sys::process::*;
-use crate::sys::utils::{get_sys_value, get_sys_value_by_name};
 
 use crate::{
     Cpu, CpuRefreshKind, Error, LoadAvg, MemoryRefreshKind, Pid, Process, ProcessRefreshKind,
@@ -10,18 +9,12 @@ use crate::{
 };
 
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
-use std::cell::UnsafeCell;
 use std::collections::HashMap;
-use std::ffi::CStr;
-use std::mem;
 use std::time::Duration;
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
 use std::time::SystemTime;
 
-use libc::{
-    _SC_PAGESIZE, c_int, c_void, host_statistics64, mach_port_t, sysconf, sysctl, timeval,
-    vm_statistics64,
-};
+use libc::{c_int, mach_port_t};
 
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
 declare_signals! {
@@ -87,36 +80,10 @@ pub(crate) struct SystemInner {
 }
 
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
-pub(crate) struct Wrap<'a>(pub UnsafeCell<&'a mut HashMap<Pid, Process>>);
-
-#[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
-unsafe impl Send for Wrap<'_> {}
-#[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
-unsafe impl Sync for Wrap<'_> {}
+pub(crate) use crate::sys::ffi::concurrency::Wrap;
 
 fn boot_time() -> Result<u64, Error> {
-    let mut boot_time = timeval {
-        tv_sec: 0,
-        tv_usec: 0,
-    };
-    let mut len = std::mem::size_of::<timeval>();
-    let mut mib: [c_int; 2] = [libc::CTL_KERN, libc::KERN_BOOTTIME];
-
-    unsafe {
-        if sysctl(
-            mib.as_mut_ptr(),
-            mib.len() as _,
-            &mut boot_time as *mut timeval as *mut _,
-            &mut len,
-            std::ptr::null_mut(),
-            0,
-        ) < 0
-        {
-            Err(Error::from("sysctl failed"))
-        } else {
-            Ok(boot_time.tv_sec as _)
-        }
-    }
+    ffi::system::boot_time().ok_or_else(|| Error::from("sysctl failed"))
 }
 
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
@@ -134,57 +101,12 @@ mod memory;
 mod process;
 
 fn get_system_info(value: c_int) -> Option<String> {
-    let mut mib: [c_int; 2] = [libc::CTL_KERN, value];
-    let mut size = 0;
-
-    unsafe {
-        // First call, used to get the size.
-        sysctl(
-            mib.as_mut_ptr(),
-            mib.len() as _,
-            std::ptr::null_mut(),
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        );
-
-        // Exit early if the size was not updated.
-        if size != 0 {
-            // Set the buffer to the correct size.
-            let mut buf = vec![0_u8; size as _];
-
-            if sysctl(
-                mib.as_mut_ptr(),
-                mib.len() as _,
-                buf.as_mut_ptr() as _,
-                &mut size,
-                std::ptr::null_mut(),
-                0,
-            ) != -1
-            {
-                if let Some(pos) = buf.iter().position(|x| *x == 0) {
-                    // Shrink the buffer to the null terminator.
-                    buf.resize(pos, 0);
-                }
-
-                return String::from_utf8(buf).ok();
-            }
-        }
-        None
+    let mut mib = [libc::CTL_KERN, value];
+    let mut buf = ffi::system::sysctl_mib_bytes(&mut mib)?;
+    if let Some(pos) = buf.iter().position(|x| *x == 0) {
+        buf.truncate(pos);
     }
-}
-
-unsafe fn getrlimit() -> Option<libc::rlimit> {
-    let mut limits = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-
-    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limits) } != 0 {
-        None
-    } else {
-        Some(limits)
-    }
+    String::from_utf8(buf).ok()
 }
 
 #[cfg(feature = "gpu")]

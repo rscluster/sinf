@@ -3,7 +3,7 @@ use std::ffi::OsString;
 
 use crate::NetworkData;
 #[cfg(not(windows))]
-use crate::platform::unix::ffi::network as network_helper;
+use crate::platform::unix::network as network_helper;
 #[cfg(windows)]
 use crate::platform::windows::ffi::network as network_helper;
 

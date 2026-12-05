@@ -19,12 +19,6 @@ impl SystemInner {
         use crate::support::utils::into_iter;
         use std::sync::atomic::{AtomicUsize, Ordering};
 
-        unsafe {
-            let count = libc::proc_listallpids(::std::ptr::null_mut(), 0);
-            if count < 1 {
-                return 0;
-            }
-        }
         if let Some(pids) = get_proc_list() {
             #[inline(always)]
             fn real_filter(e: Pid, filter: &[Pid]) -> bool {
@@ -60,7 +54,7 @@ impl SystemInner {
                 .map(|c| c.timebase_to_ms)
                 .unwrap_or_default();
             let entries: Vec<Process> = {
-                let wrap = &Wrap(UnsafeCell::new(&mut self.process_list));
+                let wrap = &Wrap::new(&mut self.process_list);
 
                 #[cfg(feature = "multithread")]
                 use rayon::iter::ParallelIterator;

@@ -59,25 +59,13 @@ pub(crate) fn get_groups(groups: &mut Vec<Group>) {
 
     let mut groups_map = std::collections::HashMap::with_capacity(10);
 
-    unsafe {
-        libc::setgrent();
-        loop {
-            let gr = retry_eintr!(set_to_0 => null => libc::getgrent());
-            if gr.is_null() {
-                break;
-            }
-
-            if let Some(name) = crate::platform::unix::utils::cstr_to_rust((*gr).gr_name) {
-                if groups_map.contains_key(&name) {
-                    continue;
-                }
-
-                let gid = (*gr).gr_gid;
-                groups_map.insert(name, Gid(gid));
-            }
+    for (name, gid) in crate::platform::unix::ffi::groups::group_entries() {
+        if groups_map.contains_key(&name) {
+            continue;
         }
-        libc::endgrent();
+        groups_map.insert(name, Gid(gid));
     }
+
     for (name, gid) in groups_map {
         groups.push(Group {
             inner: GroupInner::new(gid, name),
@@ -96,9 +84,7 @@ mod tests {
     fn get_groups_ignores_stale_eintr() {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            unsafe {
-                *crate::platform::unix::libc_errno() = libc::EINTR;
-            }
+            crate::platform::unix::ffi::utils::set_errno(libc::EINTR);
             let mut groups = Vec::new();
             super::get_groups(&mut groups);
             let _ = tx.send(groups.len());

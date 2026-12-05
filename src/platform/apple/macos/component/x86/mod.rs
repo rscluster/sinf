@@ -1,13 +1,7 @@
-use crate::sys::macos::ffi;
+use std::sync::Arc;
+
+use crate::sys::macos::ffi::smc::{SmcConnection, SmcKey};
 use crate::{Component, Error};
-
-use objc2_io_kit::io_connect_t;
-
-mod io_service;
-mod smc;
-
-pub(crate) use self::io_service::IoService;
-use self::smc::{get_key_size, get_temperature, get_temperature_inner};
 
 const COMPONENTS_TEMPERATURE_IDS: &[(&str, &str, &[i8])] = &[
     (
@@ -33,42 +27,17 @@ const COMPONENTS_TEMPERATURE_IDS: &[(&str, &str, &[i8])] = &[
     ), // Battery "TB0T"
 ];
 
-pub(crate) struct ComponentFFI {
-    input_structure: ffi::KeyData_t,
-    val: ffi::Val_t,
-    /// The `System::connection`.
-    connection: io_connect_t,
-}
-
-impl ComponentFFI {
-    fn new(key: &[i8], connection: io_connect_t) -> Option<ComponentFFI> {
-        unsafe {
-            get_key_size(connection, key)
-                .ok()
-                .map(|(input_structure, val)| ComponentFFI {
-                    input_structure,
-                    val,
-                    connection,
-                })
-        }
-    }
-
-    fn temperature(&self) -> Option<f32> {
-        get_temperature_inner(self.connection, &self.input_structure, &self.val)
-    }
-}
-
 // Used to get CPU information; not supported on iOS or inside the default macOS sandbox.
 pub(crate) struct ComponentsInner {
     pub(crate) components: Vec<Component>,
-    connection: Option<IoService>,
+    connection: Option<Arc<SmcConnection>>,
 }
 
 impl ComponentsInner {
     pub(crate) fn new() -> Result<Self, Error> {
         Ok(Self {
             components: Vec::with_capacity(2),
-            connection: IoService::new_connection(),
+            connection: SmcConnection::new().map(Arc::new),
         })
     }
 
@@ -81,14 +50,13 @@ impl ComponentsInner {
     }
 
     pub(crate) fn refresh(&mut self) {
-        let Some(ref connection) = self.connection else {
+        let Some(connection) = self.connection.as_ref() else {
             sinf_debug!("No connection to IoService, skipping components refresh");
             return;
         };
-        let connection = connection.inner();
         // Retrieve the CPU critical temperature.
         let critical_temp =
-            get_temperature(connection, &['T' as i8, 'C' as i8, '0' as i8, 'D' as i8, 0]);
+            connection.temperature(&['T' as i8, 'C' as i8, '0' as i8, 'D' as i8, 0]);
 
         for (label, id, v) in COMPONENTS_TEMPERATURE_IDS.iter() {
             if let Some(c) = self.components.iter_mut().find(|c| c.inner.id == *id) {
@@ -114,7 +82,7 @@ pub(crate) struct ComponentInner {
     max: f32,
     critical: Option<f32>,
     label: String,
-    ffi_part: ComponentFFI,
+    ffi_part: SmcKey,
     pub(crate) updated: bool,
 }
 
@@ -126,9 +94,9 @@ impl ComponentInner {
         max: Option<f32>,
         critical: Option<f32>,
         key: &[i8],
-        connection: io_connect_t,
+        connection: &Arc<SmcConnection>,
     ) -> Option<Self> {
-        let ffi_part = ComponentFFI::new(key, connection)?;
+        let ffi_part = SmcKey::new(Arc::clone(connection), key)?;
         ffi_part.temperature().map(|temperature| Self {
             id,
             temperature: Some(temperature),

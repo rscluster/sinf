@@ -3,11 +3,11 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 
 use super::DiskInner;
 use super::inner::refresh_disk;
 use super::io::refresh_disk_io;
+use crate::sys::ffi::disk;
 use crate::sys::utils::{c_buf_to_utf8_str, get_sys_value_str_by_name};
 use crate::{Disk, DiskRefreshKind};
 
@@ -42,52 +42,42 @@ fn get_disks_mapping() -> HashMap<String, String> {
     disk_mapping
 }
 
-pub unsafe fn get_all_list(
+pub fn get_all_list(
     container: &mut Vec<Disk>,
     remove_not_listed_disks: bool,
     refresh_kind: DiskRefreshKind,
 ) {
-    let mut fs_infos: *mut libc::statfs = null_mut();
-
-    let count = unsafe { libc::getmntinfo(&mut fs_infos, libc::MNT_WAIT) };
-
-    if count < 1 {
+    let Some(fs_infos) = disk::mount_infos() else {
         return;
-    }
+    };
     let disk_mapping = get_disks_mapping();
 
-    let fs_infos: &[libc::statfs] =
-        unsafe { std::slice::from_raw_parts(fs_infos as _, count as _) };
-
     for fs_info in fs_infos {
-        if fs_info.f_mntfromname[0] == 0 || fs_info.f_mntonname[0] == 0 {
+        if fs_info.from_name[0] == 0 || fs_info.on_name[0] == 0 {
             // Skip entries with missing information.
             continue;
         }
         let fs_type: Vec<u8> = {
             let len = fs_info
-                .f_fstypename
+                .fs_type
                 .iter()
                 .position(|x| *x == 0)
-                .unwrap_or(fs_info.f_fstypename.len());
-            fs_info.f_fstypename[..len]
-                .iter()
-                .map(|c| *c as u8)
-                .collect()
+                .unwrap_or(fs_info.fs_type.len());
+            fs_info.fs_type[..len].iter().map(|c| *c as u8).collect()
         };
         match &fs_type[..] {
             b"autofs" | b"devfs" | b"linprocfs" | b"procfs" | b"fdescfs" | b"tmpfs"
             | b"linsysfs" => {
                 sinf_debug!(
                     "Memory filesystem `{:?}`, ignoring it.",
-                    c_buf_to_utf8_str(&fs_info.f_fstypename),
+                    c_buf_to_utf8_str(&fs_info.fs_type),
                 );
                 continue;
             }
             _ => {}
         }
 
-        let mount_point = match c_buf_to_utf8_str(&fs_info.f_mntonname) {
+        let mount_point = match c_buf_to_utf8_str(&fs_info.on_name) {
             Some(m) => m,
             None => {
                 sinf_debug!("Cannot get disk mount point, ignoring it.");
@@ -99,7 +89,7 @@ pub unsafe fn get_all_list(
             continue;
         }
         let name = if &fs_type[..] == b"zfs" {
-            OsString::from(c_buf_to_utf8_str(&fs_info.f_mntfromname).unwrap_or("")) // Add the ZFS dataset.
+            OsString::from(c_buf_to_utf8_str(&fs_info.from_name).unwrap_or("")) // Add the ZFS dataset.
         } else if mount_point == "/" {
             OsString::from("root")
         } else {
@@ -119,7 +109,7 @@ pub unsafe fn get_all_list(
             refresh_disk(&mut disk.inner, refresh_kind.without_io_usage());
             disk.inner.updated = true;
         } else {
-            let dev_mount_point = c_buf_to_utf8_str(&fs_info.f_mntfromname).unwrap_or("");
+            let dev_mount_point = c_buf_to_utf8_str(&fs_info.from_name).unwrap_or("");
 
             // USB keys and CDs are removable.
             let is_removable = if refresh_kind.storage() {
@@ -135,7 +125,7 @@ pub unsafe fn get_all_list(
 
             let mut disk = DiskInner {
                 name,
-                c_mount_point: fs_info.f_mntonname.to_vec(),
+                c_mount_point: fs_info.on_name.clone(),
                 mount_point: PathBuf::from(mount_point),
                 device_id,
                 dev_id: disk_mapping.get(dev_mount_point).map(ToString::to_string),
@@ -170,8 +160,6 @@ pub unsafe fn get_all_list(
         }
     }
     if refresh_kind.io_usage() {
-        unsafe {
-            refresh_disk_io(container.as_mut_slice());
-        }
+        refresh_disk_io(container.as_mut_slice());
     }
 }

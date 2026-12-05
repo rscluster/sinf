@@ -2,13 +2,12 @@ mod brand;
 mod frequency;
 mod usage;
 
-use std::mem;
 use std::sync::Arc;
 use std::time::Instant;
 
 use libc::mach_port_t;
 
-use crate::sys::utils::get_sys_value;
+use crate::sys::ffi::system::sysctl_mib_u32;
 use crate::{Cpu, CpuRefreshKind};
 
 pub(crate) use self::brand::get_vendor_id_and_brand;
@@ -54,15 +53,12 @@ impl CpusWrapper {
         }
         if refresh_kind.usage() && need_cpu_usage_update {
             self.last_update = Some(Instant::now());
-            update_cpu_usage(port, &mut self.global_cpu, |cpu_data, cpu_info| {
+            update_cpu_usage(port, &mut self.global_cpu, |cpu_data| {
                 let mut percentage = 0f32;
-                let mut offset = 0;
-                for cpu in cpus.iter_mut() {
-                    let cpu_usage = compute_usage_of_cpu(cpu, cpu_info, offset);
+                for (index, cpu) in cpus.iter_mut().enumerate() {
+                    let cpu_usage = compute_usage_of_cpu(cpu, &cpu_data, index);
                     cpu.inner.update(cpu_usage, Arc::clone(&cpu_data));
                     percentage += cpu.inner.cpu_usage();
-
-                    offset += libc::CPU_STATE_MAX as isize;
                 }
                 (percentage, cpus.len())
             });
@@ -137,8 +133,8 @@ fn init_cpus(
     global_cpu: &mut CpuUsage,
     refresh_kind: CpuRefreshKind,
 ) {
-    let mut num_cpu = 0;
     let mut mib = [libc::CTL_HW as _, libc::HW_NCPU as _];
+    let num_cpu = sysctl_mib_u32(&mut mib).unwrap_or(1);
 
     let (vendor_id, brand) = get_vendor_id_and_brand();
     let frequency = if refresh_kind.frequency() {
@@ -147,19 +143,9 @@ fn init_cpus(
         global_cpu.frequency()
     };
 
-    unsafe {
-        if !get_sys_value(
-            mem::size_of::<u32>(),
-            &mut num_cpu as *mut _ as *mut _,
-            &mut mib,
-        ) {
-            num_cpu = 1;
-        }
-    }
-    update_cpu_usage(port, global_cpu, |cpu_data, cpu_info| {
+    update_cpu_usage(port, global_cpu, |cpu_data| {
         let mut percentage = 0f32;
-        let mut offset = 0;
-        for i in 0..num_cpu {
+        for i in 0..num_cpu as usize {
             let mut cpu = Cpu {
                 inner: CpuInner::new(
                     format!("{}", i + 1),
@@ -170,13 +156,11 @@ fn init_cpus(
                 ),
             };
             if refresh_kind.usage() {
-                let cpu_usage = compute_usage_of_cpu(&cpu, cpu_info, offset);
+                let cpu_usage = compute_usage_of_cpu(&cpu, &cpu_data, i);
                 cpu.inner.set_cpu_usage(cpu_usage);
                 percentage += cpu.usage();
             }
             cpus.push(cpu);
-
-            offset += libc::CPU_STATE_MAX as isize;
         }
         (percentage, cpus.len())
     });

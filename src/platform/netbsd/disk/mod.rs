@@ -121,7 +121,7 @@ impl DisksInner {
         remove_not_listed_disks: bool,
         refresh_kind: DiskRefreshKind,
     ) {
-        unsafe { get_all_list(&mut self.disks, remove_not_listed_disks, refresh_kind) }
+        get_all_list(&mut self.disks, remove_not_listed_disks, refresh_kind)
     }
 
     pub(crate) fn list(&self) -> &[Disk] {

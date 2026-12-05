@@ -54,7 +54,7 @@ impl ComponentInner {
 
 fn read_temperature(id: &[u8]) -> Option<f32> {
     let mut temperature: libc::c_int = 0;
-    if !unsafe { get_sys_value_by_name(id, &mut temperature) } {
+    if !get_sys_value_by_name(id, &mut temperature) {
         return None;
     }
     // Convert from Kelvin (tenths) to Celsius.
@@ -68,7 +68,7 @@ pub(crate) struct ComponentsInner {
 
 impl ComponentsInner {
     pub(crate) fn new() -> Result<Self, Error> {
-        let nb_cpus = unsafe { get_nb_cpus() };
+        let nb_cpus = get_nb_cpus();
         Ok(Self {
             nb_cpus,
             components: Vec::with_capacity(nb_cpus),

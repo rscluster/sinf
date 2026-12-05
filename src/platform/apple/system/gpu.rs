@@ -1,15 +1,12 @@
-use crate::sys::utils::{IOReleaser, MAIN_PORT};
-use crate::{Pid, Process};
-
 use std::collections::HashMap;
 use std::ffi::CStr;
 
-use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_foundation::{CFRetained, CFString};
+use objc2_io_kit::{kIODeviceTreePlane, kIOServicePlane};
 
-use objc2_io_kit::{
-    IOIteratorNext, IORegistryEntryCreateCFProperties, IORegistryEntryGetChildIterator,
-    IORegistryGetRootEntry, kIODeviceTreePlane, kIOReturnSuccess, kIOServicePlane,
-};
+use crate::sys::ffi::gpu::{dictionary_array, dictionary_number, dictionary_u64};
+use crate::sys::ffi::io_kit::{self, IoObject};
+use crate::{Pid, Process};
 
 struct Keys {
     accumulated_gpu_time: CFRetained<CFString>,
@@ -35,20 +32,16 @@ pub fn get_processes_gpu_usage(processes: &mut HashMap<Pid, Process>) {
 
     let mut result = HashMap::new();
 
-    unsafe {
-        let root = IORegistryGetRootEntry(*MAIN_PORT);
+    let Some(root) = io_kit::registry_root() else {
+        sinf_debug!("processes GPU: IORegistryGetRootEntry failed");
+        return;
+    };
 
-        let Some(root) = IOReleaser::new(root) else {
-            sinf_debug!("processes GPU: IORegistryGetRootEntry failed");
-            return;
-        };
+    let keys = Keys::new();
 
-        let keys = Keys::new();
-
-        // If the information is stored inside other "planes", iterate through more of them.
-        for plane in [kIODeviceTreePlane, kIOServicePlane] {
-            walk_plane(&root, plane, &mut result, &keys);
-        }
+    // If the information is stored inside other "planes", iterate through more of them.
+    for plane in [kIODeviceTreePlane, kIOServicePlane] {
+        walk_plane(&root, plane, &mut result, &keys);
     }
 
     if !result.is_empty() {
@@ -62,92 +55,58 @@ pub fn get_processes_gpu_usage(processes: &mut HashMap<Pid, Process>) {
     }
 }
 
-unsafe fn walk_plane(
-    entry: &IOReleaser,
-    plane: &CStr,
-    result: &mut HashMap<Pid, u64>,
-    keys: &Keys,
-) {
-    unsafe {
-        inspect(entry, result, keys);
+fn walk_plane(entry: &IoObject, plane: &CStr, result: &mut HashMap<Pid, u64>, keys: &Keys) {
+    inspect(entry, result, keys);
 
-        let mut iter = 0;
-        if IORegistryEntryGetChildIterator(entry.inner(), plane.as_ptr() as *mut _, &mut iter)
-            != kIOReturnSuccess
-        {
-            return;
-        }
-        let Some(iter) = IOReleaser::new(iter) else {
-            return;
-        };
-        while let Some(child) = IOReleaser::new(IOIteratorNext(iter.inner())) {
-            walk_plane(&child, plane, result, keys);
-        }
+    let Some(iterator) = entry.children(plane) else {
+        return;
+    };
+    for child in iterator {
+        walk_plane(&child, plane, result, keys);
     }
 }
 
-unsafe fn inspect(entry: &IOReleaser, result: &mut HashMap<Pid, u64>, keys: &Keys) {
-    let mut props: Option<std::ptr::NonNull<CFDictionary<CFString, CFType>>> = None;
+fn inspect(entry: &IoObject, result: &mut HashMap<Pid, u64>, keys: &Keys) {
+    let Some(props) = entry.all_properties() else {
+        return;
+    };
+    let Some(pid) = props.get(&keys.io_user) else {
+        return;
+    };
+    let Some(pid) = pid.downcast::<CFString>().ok().map(|s| s.to_string()) else {
+        return;
+    };
+    let Some(pid) = pid.strip_prefix("pid ") else {
+        return;
+    };
+    let Some(pid) = pid.split(',').next() else {
+        return;
+    };
+    let Ok(pid) = pid.trim().parse::<libc::pid_t>().map(Pid) else {
+        return;
+    };
 
-    unsafe {
-        if IORegistryEntryCreateCFProperties(entry.inner(), &mut props as *mut _ as *mut _, None, 0)
-            == kIOReturnSuccess
-            && let Some(props) = props
-            && let props = CFRetained::<CFDictionary<CFString, CFType>>::from_raw(props)
-            && let Some(pid) = props.get(&keys.io_user)
-            && let Some(pid) = pid.downcast::<CFString>().ok().map(|s| s.to_string())
-            && let Some(pid) = pid.strip_prefix("pid ")
-            && let Some(pid) = pid.split(',').next()
-            && let Ok(pid) = pid.trim().parse::<libc::pid_t>().map(Pid)
-        {
-            // Implementation for macOS 12.6 and 15.7 (on non-`mac M*`).
-            if let Some(gpu_time) = get_u64(&props, &keys.accumulated_gpu_time) {
-                if gpu_time != 0 {
-                    result
-                        .entry(pid)
-                        .and_modify(|v| *v += gpu_time)
-                        .or_insert(gpu_time);
-                }
-            // For now, every other Mac configuration.
-            } else if let Some(array) = get_array(&props, &keys.app_usage) {
-                let array = array.cast_unchecked::<CFType>();
-                for item in array.iter() {
-                    if let Ok(item) = item.downcast::<CFDictionary>()
-                        && let Some(gpu_time) = get_u64(
-                            item.cast_unchecked::<CFString, CFType>(),
-                            &keys.accumulated_gpu_time,
-                        )
-                        && gpu_time != 0
-                    {
-                        result
-                            .entry(pid)
-                            .and_modify(|v| *v += gpu_time)
-                            .or_insert(gpu_time);
-                    }
-                }
+    // Implementation for macOS 12.6 and 15.7 (on non-`mac M*`).
+    if let Some(gpu_time) = dictionary_u64(&props, &keys.accumulated_gpu_time) {
+        if gpu_time != 0 {
+            result
+                .entry(pid)
+                .and_modify(|v| *v += gpu_time)
+                .or_insert(gpu_time);
+        }
+    // For now, every other Mac configuration.
+    } else if let Some(array) = dictionary_array(&props, &keys.app_usage) {
+        for item in array {
+            if let Some(gpu_time) = dictionary_number(&item, &keys.accumulated_gpu_time)
+                && gpu_time != 0
+            {
+                let gpu_time = gpu_time as u64;
+                result
+                    .entry(pid)
+                    .and_modify(|v| *v += gpu_time)
+                    .or_insert(gpu_time);
             }
         }
-    }
-}
-
-unsafe fn get_u64(dict: &CFDictionary<CFString, CFType>, key: &CFString) -> Option<u64> {
-    unsafe {
-        let dict = dict.cast_unchecked::<CFString, CFType>();
-        dict.get(key)?
-            .downcast::<CFNumber>()
-            .ok()?
-            .as_i64()
-            .map(|x| x as u64)
-    }
-}
-
-unsafe fn get_array(
-    dict: &CFDictionary<CFString, CFType>,
-    key: &CFString,
-) -> Option<CFRetained<CFArray>> {
-    unsafe {
-        let dict = dict.cast_unchecked::<CFString, CFType>();
-        dict.get(key)?.downcast::<CFArray>().ok()
     }
 }
 

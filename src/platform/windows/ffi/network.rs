@@ -6,14 +6,20 @@ use std::ptr::{NonNull, null_mut};
 
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
 use windows::Win32::NetworkManagement::IpHelper::{
-    GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses,
-    IP_ADAPTER_ADDRESSES_LH, IP_ADAPTER_UNICAST_ADDRESS_LH,
+    FreeMibTable, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
+    GetAdaptersAddresses, GetIfTable2, IP_ADAPTER_ADDRESSES_LH, IP_ADAPTER_UNICAST_ADDRESS_LH,
+    MIB_IF_ROW2, MIB_IF_TABLE2,
+};
+use windows::Win32::NetworkManagement::Ndis::{
+    IF_OPER_STATUS, IfOperStatusDormant, IfOperStatusDown, IfOperStatusLowerLayerDown,
+    IfOperStatusNotPresent, IfOperStatusTesting, IfOperStatusUnknown, IfOperStatusUp,
+    MediaConnectStateDisconnected,
 };
 use windows::Win32::Networking::WinSock::{
     AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6,
 };
 
-use crate::{IpNetwork, MacAddr};
+use crate::{InterfaceOperationalState, IpNetwork, MacAddr};
 
 /// Yields an interface name and its MAC address.
 pub(crate) struct InterfaceAddressIterator {
@@ -138,6 +144,86 @@ fn get_ip_networks(mut prefixes_ptr: *mut IP_ADAPTER_UNICAST_ADDRESS_LH) -> Hash
         prefixes_ptr = prefix.Next;
     }
     ip_networks
+}
+
+pub(crate) struct InterfaceRow {
+    pub(crate) id: Vec<u16>,
+    pub(crate) name: OsString,
+    pub(crate) in_octets: u64,
+    pub(crate) out_octets: u64,
+    pub(crate) in_packets: u64,
+    pub(crate) out_packets: u64,
+    pub(crate) in_errors: u64,
+    pub(crate) out_errors: u64,
+    pub(crate) mtu: u32,
+    pub(crate) transmit_link_speed: u64,
+    pub(crate) receive_link_speed: u64,
+    pub(crate) physical_address_length: u32,
+    pub(crate) connected: bool,
+    pub(crate) oper_status: InterfaceOperationalState,
+}
+
+fn interface_id(row: &MIB_IF_ROW2) -> Vec<u16> {
+    let guid = &row.InterfaceGuid;
+    let mut id = Vec::with_capacity(10);
+    id.push(guid.data2);
+    id.push(guid.data3);
+    id.extend(guid.data4.iter().map(|&value| value as u16));
+    id
+}
+
+fn interface_name(row: &MIB_IF_ROW2) -> OsString {
+    let len = row.Alias.iter().position(|&value| value == 0).unwrap_or(0);
+    OsString::from_wide(&row.Alias[..len])
+}
+
+fn operational_state(value: IF_OPER_STATUS) -> InterfaceOperationalState {
+    #[allow(nonstandard_style)]
+    match value {
+        IfOperStatusUp => InterfaceOperationalState::Up,
+        IfOperStatusDown => InterfaceOperationalState::Down,
+        IfOperStatusTesting => InterfaceOperationalState::Testing,
+        IfOperStatusUnknown => InterfaceOperationalState::Unknown,
+        IfOperStatusDormant => InterfaceOperationalState::Dormant,
+        IfOperStatusNotPresent => InterfaceOperationalState::NotPresent,
+        IfOperStatusLowerLayerDown => InterfaceOperationalState::LowerLayerDown,
+        _ => InterfaceOperationalState::Other,
+    }
+}
+
+pub(crate) fn interface_rows() -> Option<Vec<InterfaceRow>> {
+    let mut table: *mut MIB_IF_TABLE2 = null_mut();
+
+    unsafe {
+        if GetIfTable2(&mut table).is_err() || table.is_null() {
+            return None;
+        }
+
+        let mut rows = Vec::new();
+        let entries = (*table).Table.as_ptr();
+        for index in 0..(*table).NumEntries {
+            let row = &*entries.offset(index as _);
+            rows.push(InterfaceRow {
+                id: interface_id(row),
+                name: interface_name(row),
+                in_octets: row.InOctets,
+                out_octets: row.OutOctets,
+                in_packets: row.InUcastPkts.saturating_add(row.InNUcastPkts),
+                out_packets: row.OutUcastPkts.saturating_add(row.OutNUcastPkts),
+                in_errors: row.InErrors,
+                out_errors: row.OutErrors,
+                mtu: row.Mtu,
+                transmit_link_speed: row.TransmitLinkSpeed,
+                receive_link_speed: row.ReceiveLinkSpeed,
+                physical_address_length: row.PhysicalAddressLength,
+                connected: row.MediaConnectState != MediaConnectStateDisconnected,
+                oper_status: operational_state(row.OperStatus),
+            });
+        }
+
+        FreeMibTable(table as _);
+        Some(rows)
+    }
 }
 
 /// Converts a Windows socket address to an IP address.

@@ -3,7 +3,6 @@ mod cpu;
 mod disk;
 #[cfg(feature = "gpu")]
 mod gpu;
-mod handle;
 mod inner;
 mod lifecycle;
 mod params;
@@ -16,7 +15,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::sys::utils::HandleWrapper;
+use crate::sys::ffi::HandleWrapper;
 use crate::{Pid, ProcessStatus};
 
 use self::cpu::CPUsageCalculationValues;

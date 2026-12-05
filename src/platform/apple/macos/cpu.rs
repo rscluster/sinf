@@ -1,96 +1,30 @@
 #[cfg(feature = "apple-sandbox")]
-pub(crate) unsafe fn get_cpu_frequency(_brand: &str) -> u64 {
+pub(crate) fn get_cpu_frequency(_brand: &str) -> u64 {
     0
 }
 
 #[cfg(not(feature = "apple-sandbox"))]
-pub(crate) unsafe fn get_cpu_frequency(brand: &str) -> u64 {
-    use crate::sys::utils::{IOReleaser, MAIN_PORT};
-    use objc2_core_foundation::{
-        CFData, CFDictionary, CFRange, CFRetained, CFString, kCFAllocatorDefault,
-    };
-    use objc2_io_kit::{
-        IOIteratorNext, IORegistryEntryCreateCFProperty, IORegistryEntryGetName,
-        IOServiceGetMatchingServices, IOServiceMatching, io_iterator_t, kIOReturnSuccess,
+pub(crate) fn get_cpu_frequency(brand: &str) -> u64 {
+    let Some(core) = crate::sys::macos::ffi::cpu::pmgr_voltage_states() else {
+        sinf_debug!("`voltage-states5-sram` property not found");
+        return 0;
     };
 
-    unsafe {
-        let Some(matching) = IOServiceMatching(c"AppleARMIODevice".as_ptr().cast()) else {
-            sinf_debug!("IOServiceMatching call failed, `AppleARMIODevice` not found");
-            return 0;
-        };
-        let matching = CFRetained::<CFDictionary>::from(&matching);
+    let core_length = core.len();
+    if core_length < 8 {
+        sinf_debug!("expected `voltage-states5-sram` buffer to have at least size 8");
+        return 0;
+    }
 
-        // Starting with Mac M1, the above call returns nothing for the CPU frequency, so another source is used instead.
-        let mut iterator: io_iterator_t = 0;
-        let result = IOServiceGetMatchingServices(*MAIN_PORT, Some(matching), &mut iterator);
-        if result != kIOReturnSuccess {
-            sinf_debug!("Error: IOServiceGetMatchingServices() = {}", result);
-            return 0;
-        }
-        let iterator = match IOReleaser::new(iterator) {
-            Some(i) => i,
-            None => {
-                sinf_debug!(
-                    "Error: IOServiceGetMatchingServices() succeeded but returned invalid descriptor"
-                );
-                return 0;
-            }
-        };
+    let Ok(bytes) = core[core_length - 8..core_length - 4].try_into() else {
+        return 0;
+    };
+    let max = u32::from_ne_bytes(bytes) as u64;
 
-        let mut name = [0; 128];
-        let entry = loop {
-            let entry = match IOReleaser::new(IOIteratorNext(iterator.inner())) {
-                Some(d) => d,
-                None => {
-                    sinf_debug!("`pmgr` entry was not found in AppleARMIODevice service");
-                    return 0;
-                }
-            };
-            let status = IORegistryEntryGetName(entry.inner(), &mut name);
-            if status != libc::KERN_SUCCESS {
-                continue;
-            } else if libc::strcmp(name.as_ptr(), c"pmgr".as_ptr() as *const _) == 0 {
-                break entry;
-            }
-        };
-
-        let node_name = CFString::from_static_str("voltage-states5-sram");
-
-        let Some(core_ref) = IORegistryEntryCreateCFProperty(
-            entry.inner(),
-            Some(&node_name),
-            kCFAllocatorDefault,
-            0,
-        ) else {
-            sinf_debug!("`voltage-states5-sram` property not found");
-            return 0;
-        };
-
-        let Ok(core_ref) = core_ref.downcast::<CFData>() else {
-            sinf_debug!("`voltage-states5-sram` property was not CFData");
-            return 0;
-        };
-
-        let core_length = core_ref.length();
-        if core_length < 8 {
-            sinf_debug!("expected `voltage-states5-sram` buffer to have at least size 8");
-            return 0;
-        }
-        let mut max: u64 = 0;
-        core_ref.bytes(
-            CFRange {
-                location: core_length - 8,
-                length: 4,
-            },
-            &mut max as *mut _ as *mut _,
-        );
-
-        // Check taken from https://github.com/vladkens/macmon/commit/9e05a6f6e9aee01c4cd6e01e0639ac23f5820f18.
-        if brand.contains("M1") || brand.contains("M2") || brand.contains("M3") {
-            max / 1_000_000
-        } else {
-            max / 1_000
-        }
+    // Check taken from https://github.com/vladkens/macmon/commit/9e05a6f6e9aee01c4cd6e01e0639ac23f5820f18.
+    if brand.contains("M1") || brand.contains("M2") || brand.contains("M3") {
+        max / 1_000_000
+    } else {
+        max / 1_000
     }
 }
