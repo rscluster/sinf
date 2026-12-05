@@ -37,6 +37,7 @@ impl ProcessInner {
             written_bytes: 0,
             accumulated_cpu_time: 0,
             exists: true,
+            tasks_cache: Default::default(),
             #[cfg(feature = "gpu")]
             gpu_usage: None,
             #[cfg(feature = "gpu")]
@@ -76,6 +77,7 @@ impl ProcessInner {
             written_bytes: 0,
             accumulated_cpu_time: 0,
             exists: true,
+            tasks_cache: Default::default(),
             #[cfg(feature = "gpu")]
             gpu_usage: None,
             #[cfg(feature = "gpu")]

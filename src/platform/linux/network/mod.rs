@@ -1,5 +1,8 @@
+mod details;
+mod nl80211;
 mod state;
 mod sysfs;
+mod wireless;
 
 #[cfg(test)]
 mod tests;
@@ -11,7 +14,9 @@ use std::path::Path;
 use crate::network::refresh_networks_addresses;
 use crate::{Error, NetworkData};
 
+pub(crate) use self::details::{connections, dns_servers, routes};
 use self::sysfs::refresh_networks_list_from_sysfs;
+pub(crate) use self::wireless::refresh_wireless;
 pub(crate) use crate::platform::network_data::NetworkDataInner;
 
 pub(crate) struct NetworksInner {
@@ -36,5 +41,6 @@ impl NetworksInner {
             Path::new("/sys/class/net/"),
         );
         refresh_networks_addresses(&mut self.interfaces);
+        refresh_wireless(&mut self.interfaces);
     }
 }

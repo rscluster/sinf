@@ -8,12 +8,12 @@ reference; this page summarizes the public surface and the common patterns.
 
 | Module | Feature | Main types |
 |---|---|---|
-| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `PciDevice`, `UsbDevice`, `Battery`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
-| `sinf::system` | `system` | `System`, `Process`, `Cpu`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `KillError`, `ThreadKind` |
-| `sinf::disk` | `disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind` |
+| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::system` | `system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `KillError`, `ThreadKind`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork` |
+| `sinf::disk` | `disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage` |
 | `sinf::component` | `component` | `Component`, `Components` |
 | `sinf::gpu` | `gpu` | `Gpu`, `Gpus`, `PCI` |
-| `sinf::network` | `network` | `Networks`, `NetworkData`, `MacAddr`, `IpNetwork`, `InterfaceOperationalState` |
+| `sinf::network` | `network` | `Networks`, `NetworkData`, `MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `Route`, `Connection`, `WirelessInfo` |
 | `sinf::user` | `user` | `User`, `Users`, `Group`, `Groups` |
 | `sinf::common` | shared | `DiskUsage`, `Uid`, `Gid` |
 | `sinf::prelude` | shared | Convenience re-exports |
@@ -53,11 +53,16 @@ previous snapshot is kept instead of panicking.
 
 `Hardware::new()` returns a snapshot with firmware (BIOS/board/chassis and
 SMBIOS memory modules), PCI devices, USB devices, batteries, sensors, displays
-and physical storage devices. `Hardware::refresh()` reloads it.
+and physical storage devices. `Hardware::refresh()` reloads it. Network
+devices include `bus_type`, `is_wireless` and, for USB interfaces, the
+correlated `UsbNetworkInfo` (vendor/product/serial) without adding non-network
+USB devices to the list.
 
-Hardware inventory is implemented on Linux through sysfs/procfs; unsupported
-platforms return `Error::Unsupported`. Missing permissions or drivers produce
-empty fields or lists, not hard failures.
+Hardware inventory is implemented by the Linux backend on Linux and Android
+through sysfs/procfs; Android support is best effort because DMI, EDID and
+hwmon sources are often absent. Other platforms return `Error::Unsupported`.
+Missing permissions or drivers produce empty fields or lists, not hard
+failures.
 
 ## System
 
@@ -91,8 +96,37 @@ environment, memory, CPU, disk usage, status, user/group IDs, tasks and signal
 operations. Tasks (threads) are excluded by default; enable them with
 `ProcessRefreshKind::with_tasks()`. `Cpu` exposes name, brand, vendor, frequency and usage.
 
+On Linux and Android, `Process` also exposes `open_files_list`, `priority`,
+`nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`
+and `network_usage`. `network_usage` is TCP-only: it reads `TCP_INFO` from the
+process's TCP sockets, so UDP and Unix socket traffic is not included. `tasks`
+is available on Linux, Android, Windows, macOS, FreeBSD and NetBSD.
+`thread_kind` is only meaningful on Linux and Android, where tasks are exposed
+as thread processes.
+
 Refresh kinds select what is refreshed. Start at `nothing` and add only what is
 needed; `everything` refreshes all supported fields.
+
+### Extended memory information
+
+`System::memory_details()` returns a `MemoryDetails` snapshot with buffers,
+page cache, shared memory, reclaimable slab, huge pages, pressure stall
+information, NUMA nodes, zram devices and EDAC memory modules.
+
+This extended snapshot is read from `/proc` and `/sys` on Linux and Android.
+Other platforms return the basic totals and empty extended collections.
+
+### Extended CPU information
+
+`System::cpu_details()` returns `CpuDetails` with flags, socket/core topology,
+cache levels, per-CPU governors and frequency ranges, temperature and package
+power.
+
+The extended snapshot is read from `/proc/cpuinfo` and `/sys` on Linux and
+Android. Per-CPU temperatures are mapped from `coretemp`/PECI labels when the
+driver exposes them; package power uses RAPL or hwmon. Other platforms return
+the per-CPU list built from the basic CPU data with the remaining extended
+fields empty.
 
 ## Collections
 
@@ -125,6 +159,15 @@ for disk in &disks {
 mounts are excluded by default; enabling `network` can hang on Linux with hard
 CIFS/NFS mounts.
 
+On Linux and Android, `Disk::partitions`, `Disk::health`, `Disk::inodes`,
+`Disk::mount_options` and `Disk::io` add partition lists, health and identity
+data, inode usage, mount options and full block-device I/O counters.
+`Disks::partitions()` returns all partitions. `Disk::health` combines sysfs
+data with native SMART reads (NVMe Get Log Page or ATA SMART READ DATA) when
+permissions allow. SMART reads normally require root or equivalent raw-device
+access; without it, only the sysfs-derived fields are filled. These methods
+return empty values or `None` on other platforms.
+
 ## Network
 
 `Networks` is a map from interface name (`OsString`) to `NetworkData`.
@@ -135,6 +178,12 @@ two refreshes; total counters (`total_received`, ...) are accumulated.
 
 `MacAddr` and `IpNetwork` parse from strings and implement `Display`.
 `InterfaceOperationalState` mirrors the RFC 2863 interface states.
+
+On Linux and Android, `Networks::routes`, `Networks::dns_servers` and
+`Networks::connections` expose IPv4/IPv6 routes, configured DNS servers and
+open TCP, UDP (IPv4 and IPv6) and Unix sockets. `NetworkData::wireless` returns SSID, signal,
+quality and frequency through nl80211 or wireless extensions. Other platforms
+return empty collections or `None`.
 
 ## Users and groups
 
@@ -168,7 +217,10 @@ the stable field names, identifier representation and privacy notes.
 
 Snapshot types are `Send` and `Sync` on the supported targets, but platform
 opaque state can impose extra bounds. The `multithread` feature enables parallel
-refreshes with `rayon`; otherwise refreshes run sequentially. CPU and process
+refreshes with `rayon`; otherwise refreshes run sequentially. The feature also
+parallelizes extended CPU, network, hardware inventory and partition collection
+when the backend exposes independent work and the workload is large enough;
+small collectors stay sequential to avoid thread overhead. CPU and process
 usage require at least `MINIMUM_CPU_UPDATE_INTERVAL` between reads.
 
 ## Platform support

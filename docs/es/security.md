@@ -34,9 +34,10 @@ Riesgos relevantes:
 
 ## Madurez y límites
 
-El inventario hardware solo está implementado en Linux. El resto de
-plataformas devuelve `Error::Unsupported`. El código FFI necesita revisión y CI
-específicos por plataforma. Las actions se referencian por tag; para entornos
+El inventario hardware está implementado por el backend Linux en Linux y
+Android (con cobertura parcial en Android). El resto de plataformas devuelve
+`Error::Unsupported`. El código FFI necesita revisión y CI específicos por
+plataforma. Las actions se referencian por tag; para entornos
 de alta seguridad ya están fijadas por SHA en este repositorio.
 
 ## Reporte

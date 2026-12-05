@@ -9,12 +9,12 @@ comunes.
 
 | Módulo | Feature | Tipos principales |
 |---|---|---|
-| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `PciDevice`, `UsbDevice`, `Battery`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
-| `sinf::system` | `system` | `System`, `Process`, `Cpu`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `KillError`, `ThreadKind` |
-| `sinf::disk` | `disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind` |
+| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::system` | `system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `KillError`, `ThreadKind`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork` |
+| `sinf::disk` | `disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage` |
 | `sinf::component` | `component` | `Component`, `Components` |
 | `sinf::gpu` | `gpu` | `Gpu`, `Gpus`, `PCI` |
-| `sinf::network` | `network` | `Networks`, `NetworkData`, `MacAddr`, `IpNetwork`, `InterfaceOperationalState` |
+| `sinf::network` | `network` | `Networks`, `NetworkData`, `MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `Route`, `Connection`, `WirelessInfo` |
 | `sinf::user` | `user` | `User`, `Users`, `Group`, `Groups` |
 | `sinf::common` | compartido | `DiskUsage`, `Uid`, `Gid` |
 | `sinf::prelude` | compartido | Re-exports de conveniencia |
@@ -55,10 +55,15 @@ método; si un refresco falla, se conserva el snapshot anterior sin hacer panic.
 `Hardware::new()` devuelve un snapshot con firmware (BIOS/placa/chasis y
 módulos de memoria SMBIOS), dispositivos PCI, USB, baterías, sensores,
 pantallas y dispositivos de almacenamiento. `Hardware::refresh()` lo recarga.
+Los dispositivos de red incluyen `bus_type`, `is_wireless` y, para interfaces
+USB, el `UsbNetworkInfo` correlacionado (vendor/product/serial) sin añadir a la
+lista dispositivos USB que no sean de red.
 
-El inventario está implementado en Linux mediante sysfs/procfs; el resto de
-plataformas devuelve `Error::Unsupported`. Si faltan permisos o drivers, los
-campos o listas quedan vacíos, no falla la llamada completa.
+El inventario está implementado por el backend Linux en Linux y Android mediante
+sysfs/procfs; en Android la cobertura es parcial porque muchas fuentes DMI,
+EDID y hwmon no existen. El resto de plataformas devuelve `Error::Unsupported`. Si faltan
+permisos o drivers, los campos o listas quedan vacíos, no falla la llamada
+completa.
 
 ## System
 
@@ -93,8 +98,37 @@ Las tareas (hilos) se excluyen por defecto; actívalas con
 `ProcessRefreshKind::with_tasks()`.
 `Cpu` expone nombre, marca, vendor, frecuencia y uso.
 
+En Linux y Android, `Process` también expone `open_files_list`, `priority`,
+`nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`
+y `network_usage`. `network_usage` es solo TCP: lee `TCP_INFO` de los sockets
+TCP del proceso, así que no incluye tráfico UDP ni de sockets Unix. `tasks`
+está disponible en Linux, Android, Windows, macOS, FreeBSD y NetBSD.
+`thread_kind` solo tiene sentido en Linux y Android, donde las tareas se
+exponen como procesos de hilo.
+
 Los refresh kinds seleccionan qué se refresca. Empieza en `nothing` y añade lo
 necesario; `everything` refresca todo lo soportado.
+
+### Memoria extendida
+
+`System::memory_details()` devuelve un snapshot `MemoryDetails` con buffers,
+page cache, memoria compartida, slab reclamable, huge pages, pressure stall
+information, nodos NUMA, dispositivos zram y módulos de memoria EDAC.
+
+Se lee de `/proc` y `/sys` en Linux y Android. Otras plataformas devuelven los
+totales básicos y las colecciones extendidas vacías.
+
+### CPU extendida
+
+`System::cpu_details()` devuelve `CpuDetails` con flags, topología de
+socket/núcleo, niveles de caché, gobernadores y rangos de frecuencia por CPU,
+temperatura y potencia del paquete.
+
+Se lee de `/proc/cpuinfo` y `/sys` en Linux y Android. Las temperaturas por
+CPU se mapean desde las etiquetas de `coretemp`/PECI cuando el driver las
+expone; la potencia de paquete usa RAPL o hwmon. Otras plataformas devuelven la
+lista de CPUs construida con los datos básicos y el resto de campos extendidos
+vacíos.
 
 ## Colecciones
 
@@ -127,6 +161,16 @@ for disk in &disks {
 montajes de red se excluyen por defecto; activar `network` puede colgar en
 Linux con montajes CIFS/NFS hard.
 
+En Linux y Android, `Disk::partitions`, `Disk::health`, `Disk::inodes`,
+`Disk::mount_options` y `Disk::io` añaden listas de particiones, salud e
+identidad, uso de inodos, opciones de montaje y contadores de I/O del
+dispositivo de bloque. `Disks::partitions()` devuelve todas las particiones.
+`Disk::health` combina sysfs con lectura SMART nativa (NVMe Get Log Page o ATA
+SMART READ DATA) cuando los permisos lo permiten. Las lecturas SMART normalmente
+requieren root o acceso equivalente al dispositivo crudo; sin ello solo se
+rellenan los campos derivados de sysfs. En otras plataformas devuelven valores
+vacíos o `None`.
+
 ## Red
 
 `Networks` es un mapa de nombre de interfaz (`OsString`) a `NetworkData`.
@@ -137,6 +181,12 @@ requieren dos refrescos; los totales (`total_received`, ...) son acumulados.
 
 `MacAddr` e `IpNetwork` implementan `FromStr` y `Display`.
 `InterfaceOperationalState` refleja los estados de interfaz de RFC 2863.
+
+En Linux y Android, `Networks::routes`, `Networks::dns_servers` y
+`Networks::connections` exponen rutas IPv4/IPv6, servidores DNS y sockets TCP,
+UDP (IPv4 e IPv6) y Unix abiertos. `NetworkData::wireless` devuelve SSID, señal, calidad y
+frecuencia mediante nl80211 o wireless extensions. Otras plataformas devuelven
+colecciones vacías o `None`.
 
 ## Usuarios y grupos
 
@@ -172,6 +222,10 @@ identificadores y las notas de privacidad.
 Los snapshots son `Send` y `Sync` en las plataformas soportadas, pero el estado
 opaco de plataforma puede imponer restricciones adicionales. La feature
 `multithread` activa refrescos paralelos con `rayon`; si no, son secuenciales.
+La feature también paraleliza la recolección extendida de CPU, red, inventario
+hardware y particiones cuando el backend expone trabajo independiente y el
+volumen es suficiente; los colectores pequeños siguen siendo secuenciales para
+evitar el coste de hilos.
 El uso de CPU y procesos requiere al menos `MINIMUM_CPU_UPDATE_INTERVAL` entre
 lecturas.
 

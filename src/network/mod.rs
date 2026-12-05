@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod data;
+mod details;
 #[cfg(any(
     windows,
     target_os = "linux",
@@ -17,6 +18,7 @@ mod networks;
 mod state;
 
 pub use self::data::NetworkData;
+pub use self::details::{Connection, Route, WirelessInfo};
 #[cfg(any(
     windows,
     target_os = "linux",

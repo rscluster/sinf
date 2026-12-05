@@ -5,6 +5,7 @@ components, GPUs, networks and users.
 
 ## Contents
 
+- [Usage guide](usage.md) — complete public API and examples
 - [Architecture](architecture.md)
 - [Structural conventions](structure.md)
 - [API reference](api.md)
@@ -17,6 +18,9 @@ components, GPUs, networks and users.
 - [PCI vendor IDs](reference/pci-vendor-ids.md)
 
 ## Usage guides
+
+Start with the complete [usage guide](usage.md). These focused snippets cover
+one domain each:
 
 - [Hardware inventory](../snippets/hardware.md)
 - [System](../snippets/system.md)

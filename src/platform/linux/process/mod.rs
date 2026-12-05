@@ -243,9 +243,11 @@ impl<'a, T> Wrap<'a, T> {
 unsafe impl<T> Send for Wrap<'_, T> {}
 unsafe impl<T> Sync for Wrap<'_, T> {}
 
+mod extra;
 #[cfg(feature = "gpu")]
 mod gpu;
 mod inner;
+mod network;
 mod refresh;
 mod status;
 

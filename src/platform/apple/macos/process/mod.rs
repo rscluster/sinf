@@ -35,6 +35,7 @@ pub(crate) struct ProcessInner {
     pub(crate) written_bytes: u64,
     accumulated_cpu_time: u64,
     exists: bool,
+    tasks_cache: std::sync::OnceLock<Option<std::collections::HashSet<Pid>>>,
     #[cfg(feature = "gpu")]
     pub(crate) gpu_usage: Option<f32>,
     #[cfg(feature = "gpu")]
@@ -44,6 +45,7 @@ pub(crate) struct ProcessInner {
 }
 
 mod inner;
+mod tasks;
 
 mod accessors;
 mod cpu;

@@ -14,13 +14,16 @@ use std::path::Path;
 use std::time::Duration;
 
 mod cpu;
+mod cpu_details;
 mod info;
 mod info_methods;
 mod inner;
 mod memory;
+mod memory_details;
 mod process;
 mod state;
 
+pub(crate) use self::cpu_details::cpu_details;
 use self::info::InfoType;
 #[cfg(target_os = "android")]
 use self::info::get_system_info_android;
@@ -28,6 +31,7 @@ use self::info::get_system_info_android;
 use self::info::get_system_info_linux;
 use self::info::read_table;
 use self::info::system_info_as_list;
+pub(crate) use self::memory_details::memory_details;
 pub(crate) use self::state::SystemInfo;
 
 #[cfg(test)]

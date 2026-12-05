@@ -4,7 +4,7 @@
 
 | Layer | Location | Responsibility |
 |---|---|---|
-| Public API | `src/system/`, `src/disk/`, `src/component/`, `src/gpu/`, `src/network/`, `src/user/` | Feature-gated domain modules. Each one exposes its own types (`sinf::system::System`, `sinf::disk::Disks`, ...). |
+| Public API | `src/system/`, `src/disk/`, `src/component/`, `src/gpu/`, `src/network/`, `src/user/`, `src/hardware/` | Feature-gated domain modules. Each one exposes its own types (`sinf::system::System`, `sinf::disk::Disks`, `sinf::hardware::Hardware`, ...). |
 | Shared API types | `src/common/` | Types used by more than one domain (`DiskUsage`, `Uid`, `Gid`). |
 | Platform backends | `src/platform/` | OS-specific implementations and dispatch (`linux`, `freebsd`, `netbsd`, `windows`). |
 | Shared platform support | `src/platform/unix/`, `src/platform/apple/`, `src/platform/bsd/` | Code shared by several backends (libc helpers, users/groups, Apple internals, BSD sysctl helpers). |
@@ -89,6 +89,7 @@ Each backend implements the same domain split:
 - `network`
 - `users`, `groups`
 - `motherboard`, `product`
+- `hardware` (Linux backend; stubbed on other platforms)
 
 ## Feature gating
 

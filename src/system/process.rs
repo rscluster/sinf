@@ -170,7 +170,7 @@ impl Process {
                 self.inner.tasks.as_ref()
             }
             _ => {
-                None
+                self.inner.tasks()
             }
         }
     }

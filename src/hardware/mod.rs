@@ -15,7 +15,7 @@ mod usb;
 pub use self::battery::Battery;
 pub use self::display::Display;
 pub use self::firmware::{Bios, Board, Chassis, MemoryDevice};
-pub use self::network::NetworkDevice;
+pub use self::network::{NetworkBusType, NetworkDevice, UsbNetworkInfo};
 pub use self::pci::PciDevice;
 pub use self::sensor::{Sensor, SensorKind};
 pub use self::storage::StorageDevice;
