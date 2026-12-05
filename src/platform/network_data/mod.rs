@@ -4,7 +4,7 @@ mod snapshot;
 pub(crate) use self::snapshot::NetworkSnapshot;
 
 use self::counters::NetworkCounters;
-use crate::{InterfaceOperationalState, IpNetwork, MacAddr};
+use crate::{InterfaceOperationalState, IpNetwork, MacAddr, WirelessInfo};
 
 /// Shared network interface state used by every backend.
 pub(crate) struct NetworkDataInner {
@@ -15,6 +15,7 @@ pub(crate) struct NetworkDataInner {
     pub(crate) transmit_link_speed: Option<u64>,
     pub(crate) receive_link_speed: Option<u64>,
     pub(crate) operational_state: InterfaceOperationalState,
+    pub(crate) wireless: Option<WirelessInfo>,
     pub(crate) updated: bool,
 }
 
@@ -35,6 +36,7 @@ impl NetworkDataInner {
             transmit_link_speed,
             receive_link_speed,
             operational_state,
+            wireless: None,
             updated: true,
         }
     }
@@ -55,6 +57,7 @@ impl NetworkDataInner {
             transmit_link_speed,
             receive_link_speed,
             operational_state,
+            wireless: None,
             updated: true,
         }
     }
@@ -161,5 +164,9 @@ impl NetworkDataInner {
 
     pub(crate) fn operational_state(&self) -> InterfaceOperationalState {
         self.operational_state
+    }
+
+    pub(crate) fn wireless(&self) -> Option<WirelessInfo> {
+        self.wireless.clone()
     }
 }

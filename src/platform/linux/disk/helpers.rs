@@ -34,7 +34,7 @@ pub(super) fn new_disk(
             type_,
             device_id,
             device_name: device_name.to_owned(),
-            actual_device_name: None,
+            actual_device_name: Some(get_actual_device_name(device_name)),
             file_system: file_system.to_owned(),
             mount_point: mount_point.to_owned(),
             total_space: 0,
@@ -45,6 +45,7 @@ pub(super) fn new_disk(
             old_written_bytes: 0,
             read_bytes: 0,
             written_bytes: 0,
+            io: Default::default(),
             updated: true,
         },
     };

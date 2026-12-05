@@ -47,7 +47,10 @@ pub(crate) struct ProcessInner {
     pub(crate) old_written_bytes: u64,
     pub(crate) accumulated_cpu_time: u64,
     pub(crate) exists: bool,
+    tasks_cache: std::sync::OnceLock<Option<std::collections::HashSet<Pid>>>,
 }
+
+mod tasks;
 
 impl ProcessInner {
     // Other methods live in `../system_common.rs`.
@@ -276,6 +279,7 @@ pub(crate) unsafe fn get_process_data(
             },
             updated: true,
             exists: true,
+            tasks_cache: Default::default(),
         },
     }))
 }

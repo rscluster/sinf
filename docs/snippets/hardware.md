@@ -18,6 +18,12 @@ for device in &hardware.pci_devices {
 for device in &hardware.usb_devices {
     println!("USB {:04x}:{:04x}", device.vendor_id, device.product_id);
 }
+for device in &hardware.network_devices {
+    println!(
+        "NET {} {:?} wireless={} usb={:?}",
+        device.name, device.bus_type, device.is_wireless, device.usb
+    );
+}
 for sensor in &hardware.sensors {
     println!("{:?} {} = {}", sensor.kind, sensor.label, sensor.value);
 }

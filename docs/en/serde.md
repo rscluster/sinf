@@ -43,7 +43,7 @@ implement `Deserialize`.
 These value types implement both `Serialize` and `Deserialize`:
 
 `MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `PCI`, `DiskKind`, `Signal`,
-`ProcessStatus`, `ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg`,
+`ProcessStatus`, `ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage`, `Route`, `Connection`, `WirelessInfo`, `MemoryDetails`, `CpuDetails`,
 `CGroupLimits`, `Hardware` and the hardware inventory types.
 
 ## Privacy

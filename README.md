@@ -45,21 +45,23 @@
 | FreeBSD, NetBSD | Full backend |
 | Other targets | Rejected at compile time with a clear error |
 
-Hardware inventory is Linux-only; other platforms return `Error::Unsupported` for
-the `hardware` module. Minimum supported Rust version: **1.95**.
+Hardware inventory is implemented by the Linux backend on Linux and Android
+(best effort on Android); other platforms return `Error::Unsupported` for the
+`hardware` module. Minimum supported Rust version: **1.95**.
 
 ## Documentation
 
 | English | Español |
 |---|---|
 | [Start here](https://github.com/rscluster/sinf/blob/main/docs/en/README.md) | [Empieza aquí](https://github.com/rscluster/sinf/blob/main/docs/es/README.md) |
+| [Usage guide](https://github.com/rscluster/sinf/blob/main/docs/en/usage.md) | [Guía de uso](https://github.com/rscluster/sinf/blob/main/docs/es/usage.md) |
 | [API reference](https://github.com/rscluster/sinf/blob/main/docs/en/api.md) | [Referencia de la API](https://github.com/rscluster/sinf/blob/main/docs/es/api.md) |
 | [Architecture](https://github.com/rscluster/sinf/blob/main/docs/en/architecture.md) | [Arquitectura](https://github.com/rscluster/sinf/blob/main/docs/es/architecture.md) |
 | [Structural conventions](https://github.com/rscluster/sinf/blob/main/docs/en/structure.md) | [Convenciones estructurales](https://github.com/rscluster/sinf/blob/main/docs/es/structure.md) |
 | [Security](https://github.com/rscluster/sinf/blob/main/docs/en/security.md) | [Seguridad](https://github.com/rscluster/sinf/blob/main/docs/es/security.md) |
 | [Features and platforms](https://github.com/rscluster/sinf/blob/main/docs/en/features.md) | [Features y plataformas](https://github.com/rscluster/sinf/blob/main/docs/es/features.md) |
 | [PCI vendor IDs](https://github.com/rscluster/sinf/blob/main/docs/en/reference/pci-vendor-ids.md) | [IDs de vendor PCI](https://github.com/rscluster/sinf/blob/main/docs/es/reference/pci-vendor-ids.md) |
-| [Usage guides](https://github.com/rscluster/sinf/blob/main/docs/snippets/system.md) | [Guías de uso](https://github.com/rscluster/sinf/blob/main/docs/es/snippets/system.md) |
+| [Domain snippets](https://github.com/rscluster/sinf/blob/main/docs/snippets/system.md) | [Snippets por dominio](https://github.com/rscluster/sinf/blob/main/docs/es/snippets/system.md) |
 
 The rustdoc API is available at <https://docs.rs/sinf>.
 
@@ -71,7 +73,9 @@ sinf = "0.1"
 ```
 
 Default features: `system`, `disk`, `component`, `gpu`, `network`, `user`, `hardware`.
-Extra features: `serde` and `multithread`.
+Extra features: `serde`, `multithread`, `apple-sandbox`, `linux-tmpfs` and `debug`.
+Extended system, disk, network and process detail methods are implemented on Linux
+and Android; other platforms return basic values, empty collections or `None`.
 
 ## Quick start
 
@@ -85,22 +89,23 @@ sys.refresh_all();
 Values based on differences, such as CPU or network usage, require two refreshes.
 Keep one `System` instance for the lifetime of your program.
 
-See the [system guide](https://github.com/rscluster/sinf/blob/main/docs/snippets/system.md) and the
+See the [usage guide](https://github.com/rscluster/sinf/blob/main/docs/en/usage.md),
+the [system guide](https://github.com/rscluster/sinf/blob/main/docs/snippets/system.md) and the
 [API reference](https://github.com/rscluster/sinf/blob/main/docs/en/api.md) for the complete API.
 
 ## Feature overview
 
 | Feature | Default | Adds |
 |---|---|---|
-| `system` | yes | System, CPU, memory, processes, motherboard and product |
-| `disk` | yes | Disks, mounts and I/O |
+| `system` | yes | System, CPU, memory, processes, topology, pressure and process details |
+| `disk` | yes | Disks, mounts, partitions, health, inodes and I/O |
 | `component` | yes | Temperature and component sensors |
 | `gpu` | yes | GPU identity, usage and memory |
-| `network` | yes | Interfaces, addresses and traffic |
+| `network` | yes | Interfaces, addresses, traffic, routes, DNS, sockets and wireless |
 | `user` | yes | Local users and groups |
 | `hardware` | yes | Firmware, PCI, USB, batteries, sensors, displays and storage |
 | `serde` | no | Serialization/deserialization of supported types |
-| `multithread` | no | Parallel refresh with `rayon` |
+| `multithread` | no | Parallel refresh and detail collection with `rayon` |
 
 ## Quality and security
 

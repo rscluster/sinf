@@ -1,4 +1,4 @@
-use crate::{Disk, DiskRefreshKind, Error};
+use crate::{Disk, DiskRefreshKind, Error, Partition};
 
 /// A collection of disks.
 #[doc = include_str!("../../docs/snippets/disk.md")]
@@ -38,6 +38,18 @@ impl Disks {
     pub fn refresh_specifics(&mut self, remove_not_listed_disks: bool, refreshes: DiskRefreshKind) {
         self.inner
             .refresh_specifics(remove_not_listed_disks, refreshes);
+    }
+
+    /// Returns all partitions of the listed disks.
+    ///
+    /// This is only available on Linux and Android.
+    pub fn partitions(&self) -> Vec<Partition> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => {
+                crate::sys::disk::partitions()
+            }
+            _ => Vec::new(),
+        }
     }
 }
 

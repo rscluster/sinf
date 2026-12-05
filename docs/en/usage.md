@@ -1,0 +1,867 @@
+# sinf usage guide
+
+This is the complete, end-to-end guide for using `sinf`. It covers the public
+API, the refresh model, optional features and the platform-specific limits. For
+a shorter method summary, see the [API reference](api.md); for focused examples,
+see the domain snippets linked at the end.
+
+The source of truth is always the code in `src/`.
+
+## Install
+
+```toml
+[dependencies]
+sinf = "0.1"
+```
+
+The default features are `system`, `disk`, `component`, `gpu`, `network`,
+`user` and `hardware`. To build only what you need:
+
+```toml
+[dependencies]
+sinf = { version = "0.1", default-features = false, features = ["system", "disk"] }
+```
+
+| Feature | Default | Adds |
+|---|---|---|
+| `system` | yes | `System`, CPU, memory, processes, topology, pressure and process details |
+| `disk` | yes | Disks, mounts, partitions, health, inodes and I/O |
+| `component` | yes | Temperature and component sensors |
+| `gpu` | yes | GPU identity, usage and memory |
+| `network` | yes | Interfaces, addresses, traffic, routes, DNS, sockets and wireless |
+| `user` | yes | Local users and groups |
+| `hardware` | yes | Firmware, PCI, USB, batteries, sensors, displays and storage |
+| `serde` | no | `Serialize`/`Deserialize` for supported types |
+| `multithread` | no | Parallel refresh and detail collection with `rayon` |
+| `apple-sandbox` | no | Avoid Apple-restricted APIs |
+| `linux-tmpfs` | no | Include `tmpfs` mount points in the disk list |
+| `debug` | no | Extra debug output through `sinf_debug!` |
+| `fuzzing` | no | Hidden helpers for the `fuzz/` harness; not public API |
+
+Enable optional features directly:
+
+```toml
+[dependencies]
+sinf = { version = "0.1", features = ["serde", "multithread"] }
+```
+
+## Mental model
+
+`sinf` returns typed snapshots:
+
+- `System` owns refreshable CPU, memory and process state.
+- `Disks`, `Components`, `Gpus`, `Networks`, `Users` and `Groups` are
+  collections with their own constructors and `refresh` methods.
+- `Hardware` is a one-shot inventory snapshot with `Hardware::refresh`.
+- `Motherboard` and `Product` expose static hardware/product identity.
+
+Fallible constructors return `Result<T, sinf::Error>`:
+
+- `Error::Unsupported`: the target or feature cannot provide the information.
+- `Error::Io`: an I/O error happened while reading the underlying source.
+- `Error::Other`: any other backend error.
+
+When a refresh fails, the previous snapshot is kept instead of panicking.
+
+## Quick start
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::system::{RefreshKind, System};
+
+let mut sys = System::new_with_specifics(RefreshKind::everything())?;
+sys.refresh_all();
+
+println!("{} {}", System::name()?, System::long_os_version()?);
+println!("RAM: {} / {} bytes", sys.used_memory(), sys.total_memory());
+
+for (pid, process) in sys.processes() {
+    println!("{pid}: {:?}", process.name());
+}
+# Ok(())
+# }
+```
+
+Keep one `System` instance alive for the lifetime of your program. Values based
+on differences (CPU usage, process CPU usage, network deltas) need two refreshes.
+
+## Refresh model
+
+`RefreshKind` selects what a `System` refreshes. Start from `nothing` and add
+only the parts you need, or use `everything`:
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::system::{
+    CpuRefreshKind, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind,
+    System, UpdateKind,
+};
+
+let mut sys = System::new_with_specifics(
+    RefreshKind::nothing()
+        .with_memory(MemoryRefreshKind::everything())
+        .with_cpu(CpuRefreshKind::everything())
+        .with_processes(
+            ProcessRefreshKind::nothing()
+                .with_memory()
+                .with_cpu()
+                .with_disk_usage()
+                .with_exe(UpdateKind::OnlyIfNotSet),
+        ),
+)?;
+
+std::thread::sleep(sinf::system::MINIMUM_CPU_UPDATE_INTERVAL);
+sys.refresh_processes_specifics(
+    ProcessesToUpdate::All,
+    true,
+    ProcessRefreshKind::nothing().with_tasks(),
+);
+# Ok(())
+# }
+```
+
+Important points:
+
+- Each `*RefreshKind` has `nothing()`, `everything()`, `with_*`, `without_*` and
+  getters. `UpdateKind` selects `Never`, `Always` or `OnlyIfNotSet` for costly
+  fields such as `exe`, `cmd`, `cwd`, `root`, `environ` and `user`.
+- `ProcessRefreshKind::everything()` does not enable tasks; add `with_tasks()`
+  explicitly. Threads are thread processes on Linux and Android.
+- `ProcessesToUpdate::Some(&pids)` refreshes only the listed processes;
+  `ProcessesToUpdate::All` refreshes the full list.
+- `remove_dead_processes` controls whether entries missing from the latest read
+  are removed. With `false`, dead entries remain and report `exists() == false`.
+- CPU usage needs two samples. Wait at least
+  `sinf::system::MINIMUM_CPU_UPDATE_INTERVAL` between reads.
+- `Disks`, `Networks`, `Components`, `Gpus`, `Users` and `Groups` keep their own
+  state and expose `refresh(...)`.
+
+## System information
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::system::{LoadAvg, Motherboard, Product, System};
+
+println!("name: {}", System::name()?);
+println!("kernel: {} ({})", System::kernel_long_version()?, System::kernel_version()?);
+println!("os: {} / {}", System::os_version()?, System::long_os_version()?);
+println!("distro: {} like {:?}", System::distribution_id(), System::distribution_id_like());
+println!("host: {:?}", System::host_name()?);
+println!("arch: {} physical cores: {:?}", System::cpu_arch(), System::physical_core_count()?);
+println!("uptime: {} s, boot: {} s", System::uptime()?, System::boot_time()?);
+println!("open files limit: {:?}", System::open_files_limit()?);
+
+let LoadAvg { one, five, fifteen } = System::load_average()?;
+println!("load: {one:.2} {five:.2} {fifteen:.2}");
+
+let board = Motherboard::new()?;
+println!("board: {:?} {:?}", board.name(), board.vendor_name());
+println!("product: {}", Product::name()?);
+# Ok(())
+# }
+```
+
+Static methods do not depend on a refreshed `System` instance. `Motherboard`
+also exposes `version()`, `serial_number()` and `asset_tag()`; `Product` also
+exposes `family()`, `serial_number()`, `stock_keeping_unit()`, `uuid()`,
+`version()` and `vendor_name()`.
+
+## Memory
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::system::System;
+
+let mut sys = System::new_all()?;
+sys.refresh_memory();
+
+println!("RAM total={} free={} available={} used={}",
+    sys.total_memory(), sys.free_memory(), sys.available_memory(), sys.used_memory());
+println!("swap total={} free={} used={}",
+    sys.total_swap(), sys.free_swap(), sys.used_swap());
+
+if let Some(limits) = sys.cgroup_limits() {
+    println!("cgroup: total={} free={} free_swap={} rss={}",
+        limits.total_memory, limits.free_memory, limits.free_swap, limits.rss);
+}
+
+let details = sys.memory_details();
+println!("buffers={} cached={} shared={} slab_reclaimable={}",
+    details.buffers, details.cached, details.shared, details.slab_reclaimable);
+
+if let Some(huge) = details.huge_pages {
+    println!("huge pages: total={} free={} reserved={} surplus={} size={} bytes",
+        huge.total, huge.free, huge.reserved, huge.surplus, huge.size_bytes);
+}
+
+for (label, pressure) in [
+    ("cpu", details.pressure.cpu),
+    ("memory", details.pressure.memory),
+    ("io", details.pressure.io),
+] {
+    if let Some(p) = pressure {
+        println!("{label} pressure: {:.2}/{:.2}/{:.2} total={} us",
+            p.avg10, p.avg60, p.avg300, p.total_micros);
+    }
+}
+
+for node in &details.numa_nodes {
+    println!("NUMA {}: total={} free={} used={} cpus={:?}",
+        node.id, node.total, node.free, node.used, node.cpus);
+}
+for zram in &details.zram_devices {
+    println!("{}: disk={} orig={} compressed={} memory={} algorithm={:?}",
+        zram.name, zram.disksize, zram.orig_data_size, zram.compr_data_size,
+        zram.mem_used_total, zram.algorithm);
+}
+for dimm in &details.modules {
+    println!("EDAC {}: location={:?} size={:?} type={:?} corrected={:?} uncorrected={:?}",
+        dimm.label.as_deref().unwrap_or("?"), dimm.location, dimm.size_bytes,
+        dimm.memory_type, dimm.corrected_errors, dimm.uncorrected_errors);
+}
+# Ok(())
+# }
+```
+
+`MemoryDetails` fields are `total`, `free`, `available`, `used`, `buffers`,
+`cached`, `shared`, `slab_reclaimable`, `swap_total`, `swap_free`, `swap_used`,
+`huge_pages`, `pressure`, `numa_nodes`, `zram_devices` and `modules`. `used`
+follows `total - available`. `Pressure` exposes `avg10`, `avg60`, `avg300` and
+`total_micros`; `MemoryPressure` exposes optional `cpu`, `memory` and `io`
+entries.
+
+The extended snapshot is read from `/proc` and `/sys` on Linux and Android.
+Other platforms return the basic totals with zeroed extended fields and empty
+collections.
+
+## CPU
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::system::System;
+
+let mut sys = System::new_all()?;
+std::thread::sleep(sinf::system::MINIMUM_CPU_UPDATE_INTERVAL);
+sys.refresh_cpu_all();
+
+println!("global: {:.1}%", sys.global_cpu_usage());
+for cpu in sys.cpus() {
+    println!("{} ({}) vendor={} {} MHz {:.1}%",
+        cpu.name(), cpu.brand(), cpu.vendor_id(), cpu.frequency(), cpu.usage());
+}
+
+let details = sys.cpu_details();
+println!("flags: {:?}", details.flags);
+println!("temperature={:?} power={:?}",
+    details.temperature_celsius, details.power_watts);
+
+for socket in &details.sockets {
+    for core in &socket.cores {
+        println!("socket {} core {} cpus {:?}", socket.id, core.id, core.cpus);
+    }
+}
+for cache in &details.caches {
+    println!("L{} {} {} bytes shared by {:?}",
+        cache.level, cache.kind, cache.size_bytes, cache.shared_cpus);
+}
+for state in &details.per_cpu {
+    println!("cpu {}: governor={:?} min={:?} MHz max={:?} MHz temp={:?} power={:?}",
+        state.cpu_index, state.governor, state.min_frequency_mhz,
+        state.max_frequency_mhz, state.temperature_celsius, state.power_watts);
+}
+# Ok(())
+# }
+```
+
+`Cpu` exposes `name()`, `brand()`, `vendor_id()`, `frequency()` and `usage()`.
+`CpuDetails` exposes `flags`, `sockets`, `caches`, `per_cpu`,
+`temperature_celsius` and `power_watts`; `CpuSocket` exposes `id` and `cores`;
+`CpuCore` exposes `id` and `cpus`; `CpuCache` exposes `level`, `kind`,
+`size_bytes` and `shared_cpus`; `CpuState` exposes `cpu_index`, `governor`,
+`min_frequency_mhz`, `max_frequency_mhz`, `temperature_celsius` and
+`power_watts`.
+
+Flags, topology, caches, governors, frequency ranges, per-CPU temperatures and
+package power are read from `/proc/cpuinfo` and `/sys` on Linux and Android.
+Per-CPU temperatures are mapped from `coretemp`/PECI labels when the driver
+exposes them; package power uses RAPL or hwmon. Other platforms return the
+per-CPU list built from the basic CPU data, with the remaining extended fields
+empty.
+
+## Processes
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use std::ffi::OsStr;
+use sinf::system::{ProcessRefreshKind, ProcessesToUpdate, System};
+
+let mut sys = System::new();
+sys.refresh_processes_specifics(
+    ProcessesToUpdate::All,
+    true,
+    ProcessRefreshKind::everything().with_tasks(),
+);
+
+for process in sys.processes_by_name(OsStr::new("rust")) {
+    println!("{} {:?} {:?}", process.pid(), process.name(), process.status());
+}
+
+if let Some(process) = sys.processes().values().next() {
+    println!("cmd={:?} exe={:?} cwd={:?} root={:?}",
+        process.cmd(), process.exe(), process.cwd(), process.root());
+    println!("parent={:?} session={:?} user={:?} group={:?}",
+        process.parent(), process.session_id(), process.user_id(), process.group_id());
+    println!("memory={} virtual={} cpu={:.1}% time={} ms",
+        process.memory(), process.virtual_memory(),
+        process.cpu_usage(), process.accumulated_cpu_time());
+    println!("disk={:?} open_files={:?} limit={:?} tasks={:?} thread={:?}",
+        process.disk_usage(), process.open_files(), process.open_files_limit(),
+        process.tasks(), process.thread_kind());
+    if let Some(limits) = process.cgroup_limits() {
+        println!("cgroup rss={} total={}", limits.rss, limits.total_memory);
+    }
+    if let Some(usage) = process.gpu_usage() {
+        println!("gpu usage={usage}% memory={:?}", process.gpu_memory());
+    }
+
+    // Linux and Android only; `None` when `/proc` access is denied.
+    println!("open files: {:?}", process.open_files_list());
+    println!("priority={:?} nice={:?} affinity={:?}",
+        process.priority(), process.nice(), process.affinity());
+    if let Some(io) = process.io() {
+        println!("io read={} write={} rchar={} wchar={} syscr={} syscw={} canceled={}",
+            io.read_bytes, io.write_bytes, io.rchar, io.wchar,
+            io.syscr, io.syscw, io.canceled_write_bytes);
+    }
+    for namespace in process.namespaces().unwrap_or_default() {
+        println!("namespace {} inode={}", namespace.kind, namespace.inode);
+    }
+    println!("security context: {:?}", process.security_context());
+    println!("socket inodes: {:?}", process.socket_inodes());
+    if let Some(net) = process.network_usage() {
+        println!("tcp: received={} acked={} sockets={}",
+            net.received_bytes, net.transmitted_bytes, net.tcp_sockets);
+    }
+}
+# Ok(())
+# }
+```
+
+`ProcessRefreshKind` has switches for `cpu`, `disk_usage`, `memory`, `user`,
+`cwd`, `root`, `environ`, `cmd`, `exe`, `tasks`, `gpu_usage` and `gpu_memory`.
+The `user`, `cwd`, `root`, `environ`, `cmd` and `exe` methods take `UpdateKind`;
+the rest are boolean. Every switch has a getter and a `without_*` counterpart.
+`refresh_processes` uses a reasonable default (memory, CPU, disk usage and
+`exe`), while `refresh_processes_specifics` lets you choose exactly what is
+read. `gpu_usage()` and `gpu_memory()` are available with the `gpu` feature.
+
+Signals and lifecycle:
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::system::{Signal, System, SUPPORTED_SIGNALS};
+
+let sys = System::new_all()?;
+println!("supported signals: {:?}", SUPPORTED_SIGNALS);
+
+if let Some(process) = sys.processes().values().next() {
+    if let Some(sent) = process.kill_with(Signal::Term) {
+        println!("signal sent: {sent}");
+    }
+    match process.kill_and_wait() {
+        Ok(status) => println!("exited: {status:?}"),
+        Err(error) => println!("could not kill: {error}"),
+    }
+}
+# Ok(())
+# }
+```
+
+`kill()` sends `Signal::Kill`; `kill_with()` reports `None` when the signal does
+not exist on the platform; `kill_and_wait()` and `kill_with_and_wait()` return
+`Result<Option<ExitStatus>, KillError>`. `wait()` only waits. `ProcessStatus`,
+`ThreadKind`, `KillError` and `Signal` are public enums; `KillError` implements
+`Display` and `Error`.
+
+Process extras are Linux and Android only:
+
+- `open_files_list()` returns `Option<Vec<PathBuf>>`.
+- `priority()` and `nice()` return `Option<i32>`.
+- `affinity()` returns the allowed logical CPUs.
+- `io()` returns `ProcessIo` with `read_bytes`, `write_bytes`,
+  `canceled_write_bytes`, `rchar`, `wchar`, `syscr` and `syscw`.
+- `namespaces()` returns `ProcessNamespace { kind, inode }` entries.
+- `security_context()` returns an AppArmor/SELinux-style label.
+- `socket_inodes()` returns socket inodes that can be matched with
+  `Connection.inode` from `Networks::connections()`.
+- `network_usage()` returns `ProcessNetwork { received_bytes,
+  transmitted_bytes, tcp_sockets }`.
+
+`network_usage()` is **TCP-only**. It reads `TCP_INFO` from the IPv4/IPv6 TCP
+sockets owned by the process; UDP and Unix socket traffic is not included.
+`transmitted_bytes` is the TCP-acknowledged byte count, not raw wire bytes.
+`tasks()` is available on Linux, Android, Windows, macOS, FreeBSD and NetBSD;
+tasks are disabled unless `with_tasks()` is used. On Linux and Android, tasks
+are exposed as thread processes and `thread_kind()` distinguishes kernel from
+userland threads. Other process details are permission-gated by `/proc` and
+return `None` when unavailable.
+
+## Disks
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::disk::{DiskRefreshKind, Disks};
+
+let mut disks = Disks::new_with_refreshed_list_specifics(
+    DiskRefreshKind::default().without_network(),
+)?;
+
+for disk in &disks {
+    println!("{:?} {:?} mounted at {:?}: {} / {} bytes",
+        disk.name(), disk.kind(), disk.mount_point(),
+        disk.available_space(), disk.total_space());
+    println!("fs={:?} removable={} read_only={} usage={:?}",
+        disk.file_system(), disk.is_removable(), disk.is_read_only(), disk.usage());
+
+    for partition in disk.partitions() {
+        println!("  partition {:?} number={:?} size={} mounted={:?} fs={:?}",
+            partition.device, partition.number, partition.size_bytes,
+            partition.mount_point, partition.file_system);
+    }
+    if let Some(health) = disk.health() {
+        println!("  health={:?} temp={:?} wear={:?} hours={:?} model={:?}",
+            health.healthy, health.temperature_celsius, health.wear_level_percent,
+            health.power_on_hours, health.model);
+    }
+    if let Some(inodes) = disk.inodes() {
+        println!("  inodes total={} free={} used={}", inodes.total, inodes.free, inodes.used);
+    }
+    println!("  mount options: {:?}", disk.mount_options());
+    if let Some(io) = disk.io() {
+        println!("  io read={} write={} read_ops={} write_ops={} time={} ms",
+            io.read_bytes, io.write_bytes, io.read_operations,
+            io.write_operations, io.io_time_ms);
+    }
+}
+
+for partition in disks.partitions() {
+    println!("all partitions: {:?} ({:?})", partition.device, partition.parent);
+}
+# Ok(())
+# }
+```
+
+`Disk` exposes `kind()`, `id()`, `name()`, `file_system()`, `mount_point()`,
+`total_space()`, `available_space()`, `is_removable()`, `is_read_only()`,
+`usage()`, `refresh()` and `refresh_specifics()`. `DiskUsage` contains
+`total_written_bytes`, `written_bytes`, `total_read_bytes` and `read_bytes`.
+`Disks` exposes `new()`, `new_with_refreshed_list()`,
+`new_with_refreshed_list_specifics()`, `refresh(remove_not_listed_disks)`,
+`refresh_specifics(...)` and `partitions()`.
+
+`DiskRefreshKind::default()` enables `kind`, `storage` and `io_usage`, and
+leaves `network` disabled. `everything()` enables all four. Network mounts
+(CIFS/NFS/autofs) are excluded by default; enabling `network` can hang on Linux
+with hard CIFS/NFS mounts. The `linux-tmpfs` feature includes `tmpfs` mount
+points.
+
+On Linux and Android, `partitions()` returns `Partition` entries with `name`,
+`device`, `parent`, `number`, `start_sector`, `size_bytes`, `read_only`,
+`mount_point`, `file_system` and `mount_options`. `health()` returns
+`DiskHealth`; `inodes()` returns `InodeUsage`; `mount_options()` returns strings;
+`io()` returns `DiskIo`. Other platforms return empty vectors or `None`.
+
+`DiskHealth` combines sysfs data with native SMART reads when possible. Fields
+are `healthy`, `temperature_celsius`, `wear_level_percent`, `power_on_hours`,
+`reallocated_sectors`, `pending_sectors`, `media_errors`, `model`, `serial` and
+`firmware`. `DiskIo` contains `read_bytes`, `write_bytes`, `read_operations`,
+`write_operations`, `io_time_ms` and `weighted_io_time_ms`. `InodeUsage`
+contains `total`, `free` and `used`.
+
+SMART caveat: sysfs health data is read first and may work without special
+privileges. Native SMART reads (NVMe Get Log Page or ATA SMART READ DATA) open
+`/dev/<device>` and issue ioctls; this normally requires root, or read access to
+the block device plus `CAP_SYS_RAWIO`. Without that access, SMART-only fields
+remain `None`, while sysfs-derived fields can still be returned.
+
+## Network
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::network::Networks;
+
+let mut networks = Networks::new_with_refreshed_list()?;
+
+for (name, data) in &networks {
+    println!("{} state={} mtu={} mac={}",
+        name.to_string_lossy(), data.operational_state(), data.mtu(), data.mac_address());
+    println!("  received={} total={} transmitted={} total={}",
+        data.received(), data.total_received(),
+        data.transmitted(), data.total_transmitted());
+    for ip in data.ip_networks() {
+        println!("  ip {ip}");
+    }
+    if let Some(wireless) = data.wireless() {
+        println!("  ssid={:?} signal={:?} dBm quality={:?} freq={:?} MHz",
+            wireless.ssid, wireless.signal_dbm,
+            wireless.link_quality, wireless.frequency_mhz);
+    }
+}
+
+for route in networks.routes() {
+    println!("route {} -> {} via {} metric={:?} prefix={:?}",
+        route.interface, route.destination, route.gateway,
+        route.metric, route.prefix_length);
+}
+for dns in networks.dns_servers() {
+    println!("dns {dns}");
+}
+for connection in networks.connections() {
+    println!("{} {} -> {} state={} inode={} uid={:?}",
+        connection.protocol, connection.local_address, connection.remote_address,
+        connection.state, connection.inode, connection.uid);
+}
+
+std::thread::sleep(std::time::Duration::from_secs(1));
+networks.refresh(true);
+# Ok(())
+# }
+```
+
+`Networks` is a map from interface name (`OsString`) to `NetworkData` and
+implements `Deref<Target = HashMap<OsString, NetworkData>>` plus `IntoIterator`
+for `&Networks`. `NetworkData` exposes byte/packet/error counters, `mac_address`,
+`ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed` and
+`operational_state`. Delta counters (`received`, `transmitted`, ...) need two
+refreshes; total counters (`total_received`, ...) are accumulated.
+
+`MacAddr` wraps `[u8; 6]`, exposes `UNSPECIFIED` and `is_unspecified()`, parses
+from strings and implements `Display`. `IpNetwork` exposes `addr` and `prefix`,
+parses from `address/prefix` and implements `Display`.
+`InterfaceOperationalState` mirrors RFC 2863 and implements `Display`.
+
+On Linux and Android, `routes()` returns IPv4/IPv6 `Route` entries with
+`destination`, `gateway`, `interface`, `metric`, `prefix_length` and `flags`;
+`dns_servers()` reads configured DNS servers, and `connections()` returns open
+TCP, UDP (IPv4 and IPv6) and Unix sockets. `Connection` fields are `protocol`, `local_address`,
+`remote_address`, `state`, `inode` and `uid`. Unix connections use protocol
+`unix`, a socket path or `(unnamed)` as local address, an empty remote address,
+Unix connection states, and `uid: None`. `NetworkData::wireless()` returns
+`WirelessInfo` with `ssid`, `signal_dbm`, `link_quality` and `frequency_mhz`
+through nl80211 or wireless extensions. Other platforms return empty
+collections or `None`.
+
+## Users and groups
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::user::{Groups, Users};
+
+let users = Users::new_with_refreshed_list()?;
+for user in &users {
+    println!("{} id={:?} primary_group={:?}", user.name(), user.id(), user.group_id());
+    for group in user.groups() {
+        println!("  group {} ({:?})", group.name(), group.id());
+    }
+}
+if let Some(user) = users.get_user_by_id(users[0].id()) {
+    println!("lookup: {}", user.name());
+}
+
+let groups = Groups::new_with_refreshed_list()?;
+for group in &groups {
+    println!("{} ({:?})", group.name(), group.id());
+}
+# Ok(())
+# }
+```
+
+`User` exposes `id()`, `group_id()`, `name()` and `groups()`. `Group` exposes
+`id()` and `name()`. `Users` and `Groups` expose `new()`,
+`new_with_refreshed_list()`, `refresh()` and slice-like access;
+`Users::get_user_by_id()` resolves a UID when the user database is loaded.
+`Uid` and `Gid` live in `sinf::common`, implement `Deref`, `Display`, `FromStr`
+and `TryFrom<usize>` where the platform supports it. On Windows both wrap a
+security identifier (SID); `Group::id()` is the group SID and `User::group_id()`
+returns `Some(SID)` when the primary group can be resolved.
+
+## Components
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::component::Components;
+
+let mut components = Components::new_with_refreshed_list()?;
+for component in &components {
+    println!("{} id={:?} temp={:?} max={:?} critical={:?}",
+        component.label(), component.id(), component.temperature(),
+        component.max(), component.critical());
+}
+components.refresh(true);
+# Ok(())
+# }
+```
+
+`Component` exposes `temperature()`, `max()`, `critical()`, `label()`, `id()`
+and `refresh()`. Values are `None` when the platform or driver does not expose
+the sensor. `Components` supports `new()`, `new_with_refreshed_list()`,
+`refresh(remove_not_listed_components)` and slice-like access.
+
+## GPUs
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::gpu::Gpus;
+
+let gpus = Gpus::new_with_refreshed_list()?;
+for gpu in &gpus {
+    println!("pci={} vendor={:?} model={:?} usage={:?}% memory={:?}/{:?}",
+        gpu.pci(), gpu.vendor(), gpu.model(), gpu.usage(),
+        gpu.used_memory(), gpu.total_memory());
+}
+# Ok(())
+# }
+```
+
+`Gpu` exposes `pci()`, `vendor()`, `model()`, `usage()`, `total_memory()` and
+`used_memory()`; GPUs compare and order by PCI address. `PCI` exposes `domain`,
+`bus`, `device` and `function`, implements `Display` and `FromStr`, and accepts
+the synthetic M-series address. `Gpus` supports `new()`,
+`new_with_refreshed_list()`, `refresh(remove_not_listed_gpus)` and slice-like
+access.
+
+GPU support depends on the platform and drivers. Apple M-series GPUs use a
+synthetic PCI address. Vendor names come from the embedded
+[PCI vendor ID table](reference/pci-vendor-ids.md).
+
+## Hardware inventory
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::hardware::Hardware;
+
+let mut hardware = Hardware::new()?;
+
+if let Some(bios) = &hardware.bios {
+    println!("BIOS: {:?} {:?} {:?}", bios.vendor, bios.version, bios.release_date);
+}
+if let Some(board) = &hardware.board {
+    println!("board: {:?} {:?} {:?}", board.vendor, board.name, board.version);
+}
+if let Some(chassis) = &hardware.chassis {
+    println!("chassis: {:?} {:?} {:?}", chassis.vendor, chassis.kind, chassis.serial);
+}
+for dimm in &hardware.memory_devices {
+    println!("RAM {:?}: {:?} bytes {:?} {:?}",
+        dimm.locator, dimm.size_bytes, dimm.memory_type, dimm.part_number);
+}
+for pci in &hardware.pci_devices {
+    println!("PCI {} {:04x}:{:04x} class={:#x} driver={:?}",
+        pci.address, pci.vendor_id, pci.device_id, pci.class, pci.driver);
+}
+for usb in &hardware.usb_devices {
+    println!("USB {:04x}:{:04x} bus={} device={} product={:?} driver={:?}",
+        usb.vendor_id, usb.product_id, usb.bus, usb.device, usb.product, usb.driver);
+}
+for battery in &hardware.batteries {
+    println!("battery {} status={:?} capacity={:?}% health={:?}",
+        battery.name, battery.status, battery.capacity, battery.health);
+}
+for sensor in &hardware.sensors {
+    println!("sensor {:?} {} {} = {} max={:?} critical={:?}",
+        sensor.kind, sensor.device, sensor.label, sensor.value,
+        sensor.max, sensor.critical);
+}
+for display in &hardware.displays {
+    println!("display {} {:?} {:?} {}x{} mm", display.name, display.manufacturer,
+        display.model, display.width_mm.unwrap_or(0), display.height_mm.unwrap_or(0));
+}
+for storage in &hardware.storage_devices {
+    println!("storage {} {:?} {} bytes removable={} rotational={}",
+        storage.name, storage.model, storage.size_bytes,
+        storage.removable, storage.rotational);
+}
+for network in &hardware.network_devices {
+    println!("net {} bus={:?} wireless={} usb={:?} pci={:?}",
+        network.name, network.bus_type, network.is_wireless,
+        network.usb, network.pci_address);
+}
+
+hardware.refresh();
+# Ok(())
+# }
+```
+
+`Hardware` fields are `bios`, `board`, `chassis`, `memory_devices`,
+`network_devices`, `pci_devices`, `usb_devices`, `batteries`, `sensors`,
+`displays` and `storage_devices`. `Hardware::refresh()` reloads the snapshot and
+keeps the previous one if the reload fails.
+
+- `Bios` fields: `vendor`, `version`, `release_date`.
+- `Board` fields: `vendor`, `name`, `version`, `serial`, `asset_tag`.
+- `Chassis` fields: `vendor`, `kind`, `serial`, `asset_tag`.
+- `MemoryDevice` fields: `locator`, `bank`, `size_bytes`, `speed_mts`,
+  `configured_speed_mts`, `memory_type`, `form_factor`, `manufacturer`,
+  `serial`, `part_number`.
+- `PciDevice` fields: `address`, `vendor_id`, `device_id`, `class`,
+  `subsystem_vendor_id`, `subsystem_device_id`, `revision`, `driver`.
+- `UsbDevice` fields: `bus`, `device`, `vendor_id`, `product_id`,
+  `manufacturer`, `product`, `serial`, `class`, `speed`, `version`, `driver`.
+- `Battery` fields: `name`, `status`, `capacity`, `energy_now`, `energy_full`,
+  `power_draw`, `voltage`, `cycle_count`, `health`, `manufacturer`, `model`,
+  `serial`, `technology`.
+- `Sensor` fields: `id`, `device`, `label`, `kind`, `value`, `max`, `critical`;
+  `SensorKind` is `Temperature`, `Fan`, `Voltage`, `Current`, `Power` or `Other`.
+- `Display` fields: `name`, `manufacturer`, `product_code`, `serial`, `week`,
+  `year`, `width_mm`, `height_mm`, `model`.
+- `StorageDevice` fields: `name`, `path`, `model`, `serial`, `firmware`,
+  `vendor`, `size_bytes`, `removable`, `rotational`.
+- `NetworkDevice` fields: `name`, `driver`, `pci_address`, `virtual_device`,
+  `bus_type`, `usb`, `is_wireless`.
+
+`NetworkBusType` is `Pci`, `Usb`, `Platform`, `Virtual` or `Other`.
+`NetworkDevice.usb` is correlated `UsbNetworkInfo` (`bus`, `device`,
+`vendor_id`, `product_id`, `manufacturer`, `product`, `serial`) when the
+interface is attached over USB; non-network USB devices are not added to the
+list. Wireless interfaces are marked with `is_wireless`.
+
+Hardware inventory is implemented by the Linux backend on Linux and Android.
+On Android many firmware, DMI, EDID and hwmon sources are absent, so the
+inventory is best-effort and often sparse. Other platforms return
+`Error::Unsupported`. Missing permissions or drivers produce empty fields or
+lists, not a hard failure for the whole snapshot.
+
+## serde
+
+```rust,ignore
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use sinf::system::System;
+
+let mut sys = System::new_all()?;
+sys.refresh_all();
+
+let json = serde_json::to_string_pretty(&sys)?;
+println!("{json}");
+# Ok(())
+# }
+```
+
+With the `serde` feature, live snapshots implement `Serialize`: `System`,
+`Process`, `Cpu`, `Disk`, `Component`, `Gpu`, `NetworkData`, `User`, `Group`,
+`Motherboard`, `Product` and the collection wrappers. `Hardware` and value types
+implement both `Serialize` and `Deserialize`, including `MemoryDetails`,
+`CpuDetails`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage`, `Route`,
+`Connection`, `WirelessInfo`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`,
+`MacAddr`, `IpNetwork`, `PCI`, `DiskKind`, `Signal`, `ProcessStatus`,
+`ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg` and `CGroupLimits`.
+
+`Networks` serializes as an object keyed by interface name. `Pid` is always a
+JSON number; `Uid` and `Gid` are JSON strings. Unavailable values are `null`.
+`Process` serialization includes `environ`, `exe`, `cwd` and `root`, which may
+contain sensitive host data; redact them before logging or sharing snapshots.
+See [serde support](serde.md) for the stable field names and privacy notes.
+
+## Threading
+
+Snapshot types are `Send` and `Sync` on supported targets, but platform-opaque
+state can impose extra bounds. The `multithread` feature enables rayon-backed
+parallel refreshes and parallel collection of extended CPU, network, hardware
+inventory and partition details when the backend exposes independent work and
+the workload is large enough. Small collectors stay sequential to avoid thread
+overhead. The feature does not change the public API. CPU and process usage
+still require at least `MINIMUM_CPU_UPDATE_INTERVAL` between reads.
+
+## Platform limitations
+
+| Platform | Core domains | Extended system/disk/network/process details | Hardware inventory |
+|---|---|---|---|
+| Linux | Yes | Yes | Yes |
+| Android | Yes | Yes | Best effort |
+| Raspberry Pi (Linux) | Yes | Yes | Yes |
+| macOS / iOS | Yes | No; basic values, empty collections or `None` | `Error::Unsupported` |
+| Windows | Yes | No; basic values, empty collections or `None` | `Error::Unsupported` |
+| FreeBSD / NetBSD | Yes | No; basic values, empty collections or `None` | `Error::Unsupported` |
+
+Additional notes:
+
+- Extended memory details (huge pages, PSI, NUMA, zram, EDAC), CPU details
+  (flags, topology, caches, governors, frequencies, temperature, power), disk
+  extras (partitions, health/SMART, inodes, mount options, I/O), network extras
+  (routes, DNS, connections, wireless) and process extras (open file list,
+  priority/nice/affinity, I/O, namespaces, security context, socket inodes,
+  TCP network usage) are Linux and Android implementations. Other platforms
+  return basic values, empty collections or `None`.
+- Process `network_usage()` is TCP-only. UDP and Unix socket traffic is not
+  included, even though `Networks::connections()` lists those sockets.
+- `Disk::health()` may return sysfs-derived data without root, but native SMART
+  fields normally require root or equivalent raw-device access.
+- Network mounts are excluded from the disk list by default. Enabling
+  `DiskRefreshKind::with_network()` can hang on Linux with hard CIFS/NFS
+  mounts.
+- Containers and WSL may not expose the host's `hwmon`, `thermal`, DMI or EDID
+  devices; results can be empty or differ from the host.
+- `apple-sandbox` avoids Apple-restricted APIs for App Store builds; sandboxed
+  process and hardware data is limited.
+- Unsupported targets are rejected at compile time with a clear
+  `compile_error!`.
+
+## Method index
+
+| Type | Methods |
+|---|---|
+| `System` | `new`, `new_all`, `new_with_specifics`, `refresh_specifics`, `refresh_all`, `refresh_memory`, `refresh_memory_specifics`, `refresh_cpu_usage`, `refresh_cpu_frequency`, `refresh_cpu_list`, `refresh_cpu_all`, `refresh_cpu_specifics`, `refresh_processes`, `refresh_processes_specifics`, `processes`, `process`, `processes_by_name`, `processes_by_exact_name`, `global_cpu_usage`, `cpus`, `total_memory`, `free_memory`, `available_memory`, `used_memory`, `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `memory_details`, `cpu_details`, `uptime`, `boot_time`, `load_average`, `name`, `kernel_version`, `os_version`, `long_os_version`, `distribution_id`, `distribution_id_like`, `kernel_long_version`, `host_name`, `cpu_arch`, `physical_core_count`, `open_files_limit` |
+| `Process` | `kill`, `kill_with`, `kill_and_wait`, `kill_with_and_wait`, `wait`, `name`, `cmd`, `exe`, `pid`, `cgroup_limits`, `environ`, `cwd`, `root`, `memory`, `virtual_memory`, `parent`, `status`, `start_time`, `run_time`, `cpu_usage`, `accumulated_cpu_time`, `disk_usage`, `user_id`, `effective_user_id`, `group_id`, `effective_group_id`, `session_id`, `tasks`, `thread_kind`, `exists`, `open_files`, `open_files_limit`, `gpu_usage`, `gpu_memory`, `open_files_list`, `priority`, `nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`, `network_usage` |
+| `Cpu` | `name`, `brand`, `vendor_id`, `frequency`, `usage` |
+| `NetworkData` | `received`, `total_received`, `transmitted`, `total_transmitted`, `packets_received`, `total_packets_received`, `packets_transmitted`, `total_packets_transmitted`, `errors_on_received`, `total_errors_on_received`, `errors_on_transmitted`, `total_errors_on_transmitted`, `mac_address`, `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed`, `operational_state`, `wireless` |
+| `Disk` | `kind`, `id`, `name`, `file_system`, `mount_point`, `total_space`, `available_space`, `is_removable`, `is_read_only`, `usage`, `refresh`, `refresh_specifics`, `partitions`, `health`, `inodes`, `mount_options`, `io` |
+| `Disks` | `new`, `new_with_refreshed_list`, `new_with_refreshed_list_specifics`, `refresh`, `refresh_specifics`, `partitions` |
+| `Networks` | `new`, `new_with_refreshed_list`, `refresh`, `routes`, `dns_servers`, `connections` |
+| `Component` / `Components` | `temperature`, `max`, `critical`, `label`, `id`, `refresh`; `Components::{new, new_with_refreshed_list, refresh}` |
+| `Gpu` / `Gpus` | `pci`, `vendor`, `model`, `usage`, `total_memory`, `used_memory`; `Gpus::{new, new_with_refreshed_list, refresh}` |
+| `User` / `Users` | `id`, `group_id`, `name`, `groups`; `Users::{new, new_with_refreshed_list, refresh, get_user_by_id}` |
+| `Group` / `Groups` | `id`, `name`; `Groups::{new, new_with_refreshed_list, refresh}` |
+| `Hardware` | `new`, `refresh` |
+
+## Enum variants
+
+| Enum | Variants |
+|---|---|
+| `UpdateKind` | `Never`, `Always`, `OnlyIfNotSet` |
+| `DiskKind` | `HDD`, `SSD`, `External`, `Network`, `DiskImage`, `Unknown(isize)` |
+| `ProcessStatus` | `Idle`, `Run`, `Sleep`, `Stop`, `Zombie`, `Tracing`, `Dead`, `Wakekill`, `Waking`, `Parked`, `LockBlocked`, `UninterruptibleDiskSleep`, `Suspended`, `Unknown(u32)` |
+| `ThreadKind` | `Kernel`, `Userland` |
+| `KillError` | `SignalDoesNotExist`, `FailedToSendSignal` |
+| `Signal` | `Hangup`, `Interrupt`, `Quit`, `Illegal`, `Trap`, `Abort`, `IOT`, `Bus`, `FloatingPointException`, `Kill`, `User1`, `Segv`, `User2`, `Pipe`, `Alarm`, `Term`, `Child`, `Continue`, `Stop`, `TSTP`, `TTIN`, `TTOU`, `Urgent`, `XCPU`, `XFSZ`, `VirtualAlarm`, `Profiling`, `Winch`, `IO`, `Poll`, `Power`, `Sys` |
+| `InterfaceOperationalState` | `Up`, `Down`, `Testing`, `Unknown`, `Dormant`, `NotPresent`, `LowerLayerDown`, `Other` |
+| `SensorKind` | `Temperature`, `Fan`, `Voltage`, `Current`, `Power`, `Other` |
+| `NetworkBusType` | `Pci`, `Usb`, `Platform`, `Virtual`, `Other` |
+
+## Public API index
+
+| Module | Public items |
+|---|---|
+| `sinf::system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Pid`, `get_current_pid`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `Product`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `RefreshKind`, `UpdateKind`, `CGroupLimits`, `KillError`, `LoadAvg`, `ProcessStatus`, `Signal`, `ThreadKind`, `MINIMUM_CPU_UPDATE_INTERVAL`, `SUPPORTED_SIGNALS` |
+| `sinf::disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage` |
+| `sinf::component` | `Component`, `Components` |
+| `sinf::gpu` | `Gpu`, `Gpus`, `PCI` |
+| `sinf::network` | `Networks`, `NetworkData`, `MacAddr`, `MacAddrFromStrError`, `IpNetwork`, `IpNetworkFromStrError`, `InterfaceOperationalState`, `Route`, `Connection`, `WirelessInfo` |
+| `sinf::user` | `User`, `Users`, `Group`, `Groups` |
+| `sinf::hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::common` | `DiskUsage`, `Uid`, `Gid`, and `Sid` on Windows |
+| `sinf::prelude` | Convenience re-exports of common types |
+| `sinf::Error` | `Unsupported`, `Io`, `Other` |
+
+## See also
+
+- [API reference](api.md)
+- [Features and platforms](features.md)
+- [Refresh model](refresh.md)
+- [serde support](serde.md)
+- [Signals](signals.md)
+- [Process IDs](pid.md)
+- [PCI vendor IDs](reference/pci-vendor-ids.md)
+- Focused snippets: [system](../snippets/system.md), [process](../snippets/process.md),
+  [CPU](../snippets/cpu.md), [disk](../snippets/disk.md),
+  [network](../snippets/network.md), [users](../snippets/user.md),
+  [components](../snippets/component.md), [GPUs](../snippets/gpu.md),
+  [hardware](../snippets/hardware.md), [refresh kinds](../snippets/refresh.md)
