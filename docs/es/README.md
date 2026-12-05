@@ -5,6 +5,7 @@ discos, componentes, GPUs, redes y usuarios.
 
 ## Contenido
 
+- [Guía de uso](usage.md) — API pública completa y ejemplos
 - [Arquitectura](architecture.md)
 - [Convenciones estructurales](structure.md)
 - [Referencia de la API](api.md)
@@ -19,6 +20,9 @@ discos, componentes, GPUs, redes y usuarios.
 Versión en inglés: [../en/README.md](../en/README.md).
 
 ## Guías de uso
+
+Empieza por la [guía de uso](usage.md) completa. Estos snippets cubren un
+dominio cada uno:
 
 - [Inventario hardware](snippets/hardware.md)
 - [Sistema](snippets/system.md)

@@ -1,10 +1,17 @@
 use super::*;
 
 /// Disk I/O statistics read from `/proc/diskstats`.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub(super) struct DiskStat {
+    pub(super) reads_completed: u64,
     pub(super) sectors_read: u64,
+    pub(super) ms_reading: u64,
+    pub(super) writes_completed: u64,
     pub(super) sectors_written: u64,
+    pub(super) ms_writing: u64,
+    pub(super) ios_in_progress: u64,
+    pub(super) ms_io: u64,
+    pub(super) weighted_ms_io: u64,
 }
 
 impl DiskStat {
@@ -13,15 +20,34 @@ impl DiskStat {
         let mut iter = line.split_whitespace();
         // 3rd field.
         let name = iter.nth(2).map(ToString::to_string)?;
-        // 6th field.
-        let sectors_read = iter.nth(2).and_then(|v| u64::from_str(v).ok()).unwrap_or(0);
-        // 10th field.
-        let sectors_written = iter.nth(3).and_then(|v| u64::from_str(v).ok()).unwrap_or(0);
+        let mut next = || {
+            iter.next()
+                .and_then(|value| u64::from_str(value).ok())
+                .unwrap_or(0)
+        };
+        let reads_completed = next();
+        let _reads_merged = next();
+        let sectors_read = next();
+        let ms_reading = next();
+        let writes_completed = next();
+        let _writes_merged = next();
+        let sectors_written = next();
+        let ms_writing = next();
+        let ios_in_progress = next();
+        let ms_io = next();
+        let weighted_ms_io = next();
         Some((
             name,
             Self {
+                reads_completed,
                 sectors_read,
+                ms_reading,
+                writes_completed,
                 sectors_written,
+                ms_writing,
+                ios_in_progress,
+                ms_io,
+                weighted_ms_io,
             },
         ))
     }

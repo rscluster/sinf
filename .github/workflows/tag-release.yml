@@ -1,0 +1,75 @@
+name: Tag release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tag-release-main
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Create version tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Read crate version
+        id: version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ -z "$version" ]; then
+            echo "Cargo.toml does not contain a package version" >&2
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Create tag when the version is greater
+        id: tag
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          echo "created=false" >> "$GITHUB_OUTPUT"
+          git fetch --tags --force
+          tag="v$VERSION"
+          latest="$(git tag -l 'v*' --sort=-v:refname | head -n1)"
+
+          if git rev-parse --verify "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "$tag already exists, nothing to do"
+            exit 0
+          fi
+
+          if [ -n "$latest" ]; then
+            newest="$(printf '%s\n%s\n' "${latest#v}" "$VERSION" | sort -V | tail -n1)"
+            if [ "$newest" != "$VERSION" ]; then
+              echo "$VERSION is not greater than $latest, skipping"
+              exit 0
+            fi
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Release $tag"
+          git push origin "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub release
+        if: steps.tag.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY"             --title "$tag" --generate-notes

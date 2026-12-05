@@ -31,6 +31,10 @@ impl ProcessInner {
         None
     }
 
+    pub(crate) fn tasks(&self) -> Option<&std::collections::HashSet<Pid>> {
+        None
+    }
+
     pub(crate) fn environ(&self) -> &[OsString] {
         &[]
     }

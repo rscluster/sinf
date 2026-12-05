@@ -7,6 +7,7 @@ mod handle;
 mod inner;
 mod lifecycle;
 mod params;
+mod tasks;
 mod times;
 mod user;
 
@@ -56,6 +57,7 @@ pub(crate) struct ProcessInner {
     written_bytes: u64,
     accumulated_cpu_time: u64,
     exists: bool,
+    tasks_cache: std::sync::OnceLock<Option<std::collections::HashSet<Pid>>>,
     #[cfg(feature = "gpu")]
     gpu_info: GpuInfo,
 }

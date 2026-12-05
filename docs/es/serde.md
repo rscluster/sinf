@@ -44,7 +44,7 @@ plataforma y no implementan `Deserialize`.
 Estos tipos de valor implementan `Serialize` y `Deserialize`:
 
 `MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `PCI`, `DiskKind`, `Signal`,
-`ProcessStatus`, `ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg`,
+`ProcessStatus`, `ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage`, `Route`, `Connection`, `WirelessInfo`, `MemoryDetails`, `CpuDetails`,
 `CGroupLimits`, `Hardware` y los tipos del inventario hardware.
 
 ## Privacidad

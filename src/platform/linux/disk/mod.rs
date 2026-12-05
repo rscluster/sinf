@@ -1,6 +1,6 @@
 use crate::sys::ffi;
 use crate::sys::utils::get_all_utf8_data;
-use crate::{Disk, DiskKind, DiskRefreshKind, DiskUsage, DisksInner, Error};
+use crate::{Disk, DiskIo, DiskKind, DiskRefreshKind, DiskUsage, DisksInner, Error};
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -27,6 +27,7 @@ pub(crate) struct DiskInner {
     old_read_bytes: u64,
     written_bytes: u64,
     read_bytes: u64,
+    io: DiskIo,
     updated: bool,
 }
 
@@ -48,6 +49,7 @@ impl Default for DiskInner {
             old_read_bytes: 0,
             written_bytes: 0,
             read_bytes: 0,
+            io: DiskIo::default(),
             updated: false,
         }
     }
@@ -113,6 +115,14 @@ impl DiskInner {
                 self.old_written_bytes = self.written_bytes;
                 self.read_bytes = stat.sectors_read * SECTOR_SIZE;
                 self.written_bytes = stat.sectors_written * SECTOR_SIZE;
+                self.io = DiskIo {
+                    read_bytes: self.read_bytes,
+                    write_bytes: self.written_bytes,
+                    read_operations: stat.reads_completed,
+                    write_operations: stat.writes_completed,
+                    io_time_ms: stat.ms_io,
+                    weighted_io_time_ms: stat.weighted_ms_io,
+                };
             } else {
                 sinf_debug!("Failed to update disk i/o stats");
             }
@@ -134,6 +144,10 @@ impl DiskInner {
         }
 
         true
+    }
+
+    pub(crate) fn io(&self) -> DiskIo {
+        self.io
     }
 
     pub(crate) fn usage(&self) -> DiskUsage {
@@ -189,12 +203,14 @@ impl DisksInner {
 }
 
 /// Resolves the actual device name for a `device` listed in `/proc/mounts`.
+mod details;
 mod helpers;
 mod stats;
 
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::details::{health, inodes, mount_options, partitions, partitions_for};
 use self::helpers::*;
 use self::stats::*;
 

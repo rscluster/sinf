@@ -12,7 +12,7 @@
 | `system` | sí | Sistema, CPU, memoria y procesos. |
 | `user` | sí | Usuarios y grupos. |
 | `serde` | no | `Serialize`/`Deserialize` para tipos públicos. |
-| `multithread` | no | Refresco en paralelo con `rayon`. |
+| `multithread` | no | Refresco y recolección de detalles en paralelo con `rayon`. |
 | `apple-sandbox` | no | Evita APIs restringidas por Apple. |
 | `linux-tmpfs` | no | Incluye puntos de montaje tmpfs en la lista de discos. |
 | `debug` | no | Salida de depuración (`sinf_debug!`). |
@@ -45,5 +45,14 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
 - **Sandbox de Apple**: usa `apple-sandbox` para evitar APIs restringidas en builds de App Store.
 - **Raspberry Pi**: la compilación cruzada suele ser más rápida que compilar en
   el dispositivo. Ver [CONTRIBUTING.md](../../CONTRIBUTING.md#cross-compilation-raspberry-pi-example).
-- **Inventario hardware** está implementado actualmente en Linux; el resto de
-  plataformas devuelve `Error::Unsupported` o campos vacíos.
+- **Inventario hardware** está implementado por el backend Linux en Linux y
+  Android (con cobertura parcial en Android); el resto de plataformas devuelve
+  `Error::Unsupported` o campos vacíos.
+- **Detalles extendidos de sistema, discos, red y procesos** (zram, NUMA, PSI,
+  topología de CPU, particiones, salud/SMART de disco, rutas, DNS, sockets,
+  wireless, namespaces y etiquetas de seguridad) están implementados en Linux
+  y Android. Los campos SMART nativos normalmente requieren root o acceso
+  equivalente al dispositivo crudo. Otras plataformas devuelven valores
+  básicos, colecciones vacías o `None`.
+- **El uso de red por proceso** es solo TCP y lee `TCP_INFO`; no incluye
+  tráfico UDP ni de sockets Unix.

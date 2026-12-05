@@ -4,8 +4,8 @@ Technical documentation for `sinf`, in English and Spanish.
 
 Documentación técnica de `sinf`, en inglés y español.
 
-- [English: structure](en/structure.md) · [API](en/api.md) · [PCI IDs](en/reference/pci-vendor-ids.md)
-- [Español: estructura](es/structure.md) · [API](es/api.md) · [IDs PCI](es/reference/pci-vendor-ids.md)
+- [English: usage](en/usage.md) · [API](en/api.md) · [structure](en/structure.md) · [PCI IDs](en/reference/pci-vendor-ids.md)
+- [Español: uso](es/usage.md) · [API](es/api.md) · [estructura](es/structure.md) · [IDs PCI](es/reference/pci-vendor-ids.md)
 
 ## English
 

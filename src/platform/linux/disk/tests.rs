@@ -1,6 +1,12 @@
 use super::stats::{DiskStat, disk_stats_inner};
 use std::collections::HashMap;
 
+fn sectors(data: HashMap<String, DiskStat>) -> HashMap<String, (u64, u64)> {
+    data.into_iter()
+        .map(|(name, stat)| (name, (stat.sectors_read, stat.sectors_written)))
+        .collect()
+}
+
 #[test]
 fn test_disk_stat_parsing() {
     // Contents of a (very nicely formatted) `/proc/diskstats` file.
@@ -15,60 +21,23 @@ fn test_disk_stat_parsing() {
 ";
 
     let data = disk_stats_inner(file_content);
-    let expected_data: HashMap<String, DiskStat> = HashMap::from([
-        (
-            "nvme0n1".to_string(),
-            DiskStat {
-                sectors_read: 38943220,
-                sectors_written: 462375378,
-            },
-        ),
-        (
-            "nvme0n1p1".to_string(),
-            DiskStat {
-                sectors_read: 15468,
-                sectors_written: 2,
-            },
-        ),
-        (
-            "nvme0n1p2".to_string(),
-            DiskStat {
-                sectors_read: 11626,
-                sectors_written: 616,
-            },
-        ),
-        (
-            "nvme0n1p3".to_string(),
-            DiskStat {
-                sectors_read: 38910302,
-                sectors_written: 462374760,
-            },
-        ),
-        (
-            "dm-0".to_string(),
-            DiskStat {
-                sectors_read: 38909056,
-                sectors_written: 462374760,
-            },
-        ),
-        (
-            "zram0".to_string(),
-            DiskStat {
-                sectors_read: 20984,
-                sectors_written: 2082088,
-            },
-        ),
-        // Ensures that the correct fields are read.
-        (
-            "bla".to_string(),
-            DiskStat {
-                sectors_read: 6,
-                sectors_written: 10,
-            },
-        ),
+    assert_eq!(data["bla"].reads_completed, 4);
+    assert_eq!(data["bla"].ms_reading, 7);
+    assert_eq!(data["bla"].writes_completed, 8);
+    assert_eq!(data["bla"].ms_writing, 11);
+    assert_eq!(data["bla"].ios_in_progress, 12);
+    assert_eq!(data["bla"].ms_io, 13);
+    assert_eq!(data["bla"].weighted_ms_io, 14);
+    let expected_data: HashMap<String, (u64, u64)> = HashMap::from([
+        ("nvme0n1".to_string(), (38943220, 462375378)),
+        ("nvme0n1p1".to_string(), (15468, 2)),
+        ("nvme0n1p2".to_string(), (11626, 616)),
+        ("nvme0n1p3".to_string(), (38910302, 462374760)),
+        ("dm-0".to_string(), (38909056, 462374760)),
+        ("zram0".to_string(), (20984, 2082088)),
+        ("bla".to_string(), (6, 10)),
     ]);
-
-    assert_eq!(data, expected_data);
+    assert_eq!(sectors(data), expected_data);
 }
 
 #[test]
@@ -79,22 +48,7 @@ fn disk_entry_with_less_information() {
 ";
 
     let data = disk_stats_inner(file_content);
-    let expected_data: HashMap<String, DiskStat> = HashMap::from([
-        (
-            "autofs".to_string(),
-            DiskStat {
-                sectors_read: 0,
-                sectors_written: 0,
-            },
-        ),
-        (
-            "vfat".to_string(),
-            DiskStat {
-                sectors_read: 0,
-                sectors_written: 0,
-            },
-        ),
-    ]);
-
-    assert_eq!(data, expected_data);
+    let expected_data: HashMap<String, (u64, u64)> =
+        HashMap::from([("autofs".to_string(), (0, 0)), ("vfat".to_string(), (0, 0))]);
+    assert_eq!(sectors(data), expected_data);
 }

@@ -34,9 +34,9 @@ Relevant risks:
 
 ## Maturity and limits
 
-Hardware inventory is implemented on Linux only. Other platforms return
-`Error::Unsupported`. FFI-backed platform code still needs platform-specific
-review and CI coverage. GitHub Actions are referenced by version tags; pinning
+Hardware inventory is implemented by the Linux backend on Linux and Android
+(best effort on Android). Other platforms return `Error::Unsupported`.
+FFI-backed platform code still needs platform-specific review and CI coverage. GitHub Actions are referenced by version tags; pinning
 them to commit SHAs is now applied in this repository.
 
 ## Reporting

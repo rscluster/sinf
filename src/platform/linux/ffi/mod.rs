@@ -4,7 +4,7 @@ mod disk;
 mod system;
 
 #[cfg(feature = "disk")]
-pub(super) use self::disk::statvfs_values;
+pub(super) use self::disk::{statvfs_inodes, statvfs_values};
 #[cfg(all(feature = "system", target_os = "android"))]
 pub(super) use self::system::system_property;
 #[cfg(feature = "system")]

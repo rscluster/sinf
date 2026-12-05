@@ -4,7 +4,7 @@
 
 | Capa | Ubicación | Responsabilidad |
 |---|---|---|
-| API pública | `src/system/`, `src/disk/`, `src/component/`, `src/gpu/`, `src/network/`, `src/user/` | Módulos de dominio tras feature flags. Cada uno expone sus tipos (`sinf::system::System`, `sinf::disk::Disks`, ...). |
+| API pública | `src/system/`, `src/disk/`, `src/component/`, `src/gpu/`, `src/network/`, `src/user/`, `src/hardware/` | Módulos de dominio tras feature flags. Cada uno expone sus tipos (`sinf::system::System`, `sinf::disk::Disks`, `sinf::hardware::Hardware`, ...). |
 | Tipos compartidos | `src/common/` | Tipos usados por más de un dominio (`DiskUsage`, `Uid`, `Gid`). |
 | Backends de plataforma | `src/platform/` | Implementación y despacho por SO (`linux`, `freebsd`, `netbsd`, `windows`). |
 | Soporte compartido | `src/platform/unix/`, `src/platform/apple/`, `src/platform/bsd/` | Código compartido entre backends (helpers libc, usuarios/grupos, internals Apple, helpers sysctl BSD). |
@@ -89,6 +89,7 @@ Cada backend implementa el mismo conjunto de dominios:
 - `network`
 - `users`, `groups`
 - `motherboard`, `product`
+- `hardware` (backend Linux; stub en otras plataformas)
 
 ## Features
 
