@@ -1,28 +1,5 @@
-cfg_select! {
-    any(target_os = "macos", target_os = "ios") => {
-        #[allow(unused_imports)]
-        pub(crate) use libc::__error as libc_errno;
-    }
-    any(target_os = "linux", target_os = "android") => {
-        #[cfg(target_os = "linux")]
-        #[allow(unused_imports)]
-        pub(crate) use libc::__errno_location as libc_errno;
-        #[cfg(target_os = "android")]
-        #[allow(unused_imports)]
-        pub(crate) use libc::__errno as libc_errno;
-    }
-    target_os = "freebsd" => {
-        #[allow(unused_imports)]
-        pub(crate) use libc::__error as libc_errno;
-    }
-    target_os = "netbsd" => {
-        #[allow(unused_imports)]
-        pub(crate) use libc::__errno as libc_errno;
-    }
-    _ => {
-        compile_error!("Invalid cfg!");
-    }
-}
+#[allow(unused_imports)]
+pub(crate) use crate::platform::unix::ffi::errno::{clear_errno, libc_errno};
 
 cfg_select! {
     feature = "disk" => {
@@ -39,8 +16,10 @@ cfg_select! {
     _ => {}
 }
 
-#[cfg(feature = "network")]
 pub(crate) mod ffi;
+
+#[cfg(feature = "network")]
+pub(crate) mod network;
 
 cfg_select! {
     feature = "user" => {

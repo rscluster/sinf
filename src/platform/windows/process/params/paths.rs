@@ -2,14 +2,11 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::HANDLE;
-
-use super::read::RtlUserProcessParameters;
 use crate::ProcessRefreshKind;
+use crate::sys::ffi::process::ProcessParamsReader;
 
-pub(super) fn get_cwd_and_root<T: RtlUserProcessParameters>(
-    params: &T,
-    handle: HANDLE,
+pub(super) fn get_cwd_and_root(
+    reader: &ProcessParamsReader,
     refresh_kind: ProcessRefreshKind,
     cwd: &mut Option<PathBuf>,
     root: &mut Option<PathBuf>,
@@ -19,22 +16,22 @@ pub(super) fn get_cwd_and_root<T: RtlUserProcessParameters>(
     if !cwd_needs_update && !root_needs_update {
         return;
     }
-    match params.get_cwd(handle) {
-        Ok(buffer) => unsafe {
-            let tmp_cwd = PathBuf::from(null_terminated_wchar_to_string(buffer.as_slice()));
+    match reader.current_directory() {
+        Some(buffer) => {
+            let tmp_cwd = PathBuf::from(null_terminated_wchar_to_string(&buffer));
             update_root(refresh_kind, &tmp_cwd, root);
             if cwd_needs_update {
                 *cwd = Some(tmp_cwd);
             }
-        },
-        Err(_e) => {
-            sinf_debug!("get_cwd_and_root failed to get data: {:?}", _e);
+        }
+        None => {
+            sinf_debug!("get_cwd_and_root failed to get data");
             *cwd = None;
         }
     }
 }
 
-pub(super) unsafe fn null_terminated_wchar_to_string(slice: &[u16]) -> OsString {
+pub(super) fn null_terminated_wchar_to_string(slice: &[u16]) -> OsString {
     match slice.iter().position(|&x| x == 0) {
         Some(pos) => OsString::from_wide(&slice[..pos]),
         None => OsString::from_wide(slice),

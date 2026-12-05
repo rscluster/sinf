@@ -1,28 +1,20 @@
+use std::ffi::CStr;
+
 use super::*;
 
 impl SystemInner {
     pub(crate) fn uptime() -> Result<u64, Error> {
-        unsafe {
-            let csec = libc::time(::std::ptr::null_mut());
-
-            Ok(libc::difftime(csec, Self::boot_time()? as _) as _)
-        }
+        let now = ffi::system::now_seconds();
+        Ok(now.saturating_sub(Self::boot_time()? as i64) as u64)
     }
 
     pub(crate) fn load_average() -> Result<LoadAvg, Error> {
-        let mut loads = vec![0f64; 3];
-
-        unsafe {
-            if libc::getloadavg(loads.as_mut_ptr(), 3) == -1 {
-                Err(Error::from("getloadavg failed"))
-            } else {
-                Ok(LoadAvg {
-                    one: loads[0],
-                    five: loads[1],
-                    fifteen: loads[2],
-                })
-            }
-        }
+        let loads = ffi::system::load_average().ok_or_else(|| Error::from("getloadavg failed"))?;
+        Ok(LoadAvg {
+            one: loads[0],
+            five: loads[1],
+            fifteen: loads[2],
+        })
     }
 
     pub(crate) fn boot_time() -> Result<u64, Error> {
@@ -98,32 +90,12 @@ impl SystemInner {
     }
 
     pub(crate) fn os_version() -> Result<String, Error> {
-        unsafe {
-            // First retrieve the buffer size.
-            let mut size = 0;
-            if get_sys_value_by_name(b"kern.osproductversion\0", &mut size, std::ptr::null_mut())
-                && size > 0
-            {
-                // Create a buffer with the size obtained above and read the real value.
-                let mut buf = vec![0_u8; size as _];
-
-                if get_sys_value_by_name(
-                    b"kern.osproductversion\0",
-                    &mut size,
-                    buf.as_mut_ptr() as *mut c_void,
-                ) {
-                    if let Some(pos) = buf.iter().position(|x| *x == 0) {
-                        // Shrink the buffer to the null terminator.
-                        buf.resize(pos, 0);
-                    }
-
-                    if let Ok(value) = String::from_utf8(buf) {
-                        return Ok(value);
-                    }
-                }
-            }
-            Err(Error::Other("failed to retrieve OS version".into()))
+        let mut buf = ffi::system::sysctl_bytes_by_name(b"kern.osproductversion\0")
+            .ok_or_else(|| Error::Other("failed to retrieve OS version".into()))?;
+        if let Some(pos) = buf.iter().position(|x| *x == 0) {
+            buf.truncate(pos);
         }
+        String::from_utf8(buf).map_err(|_| Error::Other("failed to retrieve OS version".into()))
     }
 
     pub(crate) fn distribution_id() -> String {
@@ -139,64 +111,28 @@ impl SystemInner {
     }
 
     pub(crate) fn cpu_arch() -> Option<String> {
-        let mut arch_str: [u8; 32] = [0; 32];
         let mut mib = [libc::CTL_HW as _, libc::HW_MACHINE as _];
-
-        unsafe {
-            if get_sys_value(
-                mem::size_of::<[u8; 32]>(),
-                arch_str.as_mut_ptr() as *mut _,
-                &mut mib,
-            ) {
-                CStr::from_bytes_until_nul(&arch_str)
-                    .ok()
-                    .and_then(|res| match res.to_str() {
-                        Ok(arch) => Some(arch.to_string()),
-                        Err(_) => None,
-                    })
-            } else {
-                None
-            }
-        }
+        let arch = ffi::system::sysctl_mib_bytes(&mut mib)?;
+        CStr::from_bytes_until_nul(&arch)
+            .ok()
+            .and_then(|res| res.to_str().ok())
+            .map(str::to_owned)
     }
 
     pub(crate) fn physical_core_count() -> Result<usize, Error> {
-        let mut physical_core_count = 0;
-
-        unsafe {
-            if get_sys_value_by_name(
-                b"hw.physicalcpu\0",
-                &mut mem::size_of::<u32>(),
-                &mut physical_core_count as *mut usize as *mut c_void,
-            ) {
-                Ok(physical_core_count)
-            } else {
-                Err(Error::Other(
-                    "failed to retrieve physical core count".into(),
-                ))
-            }
-        }
+        ffi::system::sysctl_u32(b"hw.physicalcpu\0")
+            .map(|count| count as usize)
+            .ok_or_else(|| Error::Other("failed to retrieve physical core count".into()))
     }
 
     // Comment in the XNU source: https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_resource.c#L1643
     pub(crate) fn open_files_limit() -> Result<usize, Error> {
-        let rlim_cur = unsafe {
-            getrlimit()
-                .ok_or(Error::Other("failed to retrieve open files limit".into()))?
-                .rlim_cur
-        };
+        let rlim_cur = ffi::system::rlimit_nofile()
+            .ok_or_else(|| Error::Other("failed to retrieve open files limit".into()))?;
+        let maxfilesperproc = ffi::system::sysctl_i32(b"kern.maxfilesperproc\0")
+            .ok_or_else(|| Error::Other("failed to retrieve open files limit".into()))?;
 
-        let mut maxfilesperproc: c_int = 0;
-        let mut len = std::mem::size_of::<c_int>();
-        let ret = unsafe {
-            get_sys_value_by_name(
-                b"kern.maxfilesperproc\0",
-                &mut len,
-                &mut maxfilesperproc as *mut _ as *mut c_void,
-            )
-        };
-
-        if ret && maxfilesperproc >= 0 {
+        if maxfilesperproc >= 0 {
             Ok(std::cmp::min(rlim_cur as usize, maxfilesperproc as usize))
         } else {
             Err(Error::Other("failed to retrieve open files limit".into()))

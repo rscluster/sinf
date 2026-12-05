@@ -1,4 +1,4 @@
-use crate::platform::bsd::sysctl::init_mib;
+use crate::platform::bsd::ffi::system::init_mib;
 use crate::sys::utils::{get_sys_value_array, get_sys_value_by_name, get_sys_value_str_by_name};
 use crate::{Cpu, CpuRefreshKind};
 
@@ -22,20 +22,18 @@ impl CpusWrapper {
         let mut mib_cp_time = [0; 2];
         let mut mib_cp_times = [0; 2];
 
-        unsafe {
-            let nb_cpus = super::utils::get_nb_cpus();
-            init_mib(b"kern.cp_time\0", &mut mib_cp_time);
-            init_mib(b"kern.cp_times\0", &mut mib_cp_times);
-            Self {
-                global_cpu_usage: 0.,
-                cpus: Vec::with_capacity(nb_cpus),
-                got_cpu_frequency: false,
-                mib_cp_time,
-                mib_cp_times,
-                cp_time: VecSwitcher::new(vec![0; libc::CPUSTATES as usize]),
-                cp_times: VecSwitcher::new(vec![0; nb_cpus * libc::CPUSTATES as usize]),
-                nb_cpus,
-            }
+        let nb_cpus = super::utils::get_nb_cpus();
+        init_mib(b"kern.cp_time\0", &mut mib_cp_time);
+        init_mib(b"kern.cp_times\0", &mut mib_cp_times);
+        Self {
+            global_cpu_usage: 0.,
+            cpus: Vec::with_capacity(nb_cpus),
+            got_cpu_frequency: false,
+            mib_cp_time,
+            mib_cp_times,
+            cp_time: VecSwitcher::new(vec![0; libc::CPUSTATES as usize]),
+            cp_times: VecSwitcher::new(vec![0; nb_cpus * libc::CPUSTATES as usize]),
+            nb_cpus,
         }
     }
 
@@ -49,9 +47,7 @@ impl CpusWrapper {
 
             for pos in 0..self.nb_cpus {
                 if refresh_kind.frequency() {
-                    unsafe {
-                        frequency = get_frequency_for_cpu(pos);
-                    }
+                    frequency = get_frequency_for_cpu(pos);
                 }
                 self.cpus.push(Cpu {
                     inner: CpuInner::new(format!("cpu {pos}"), vendor_id.clone(), frequency),
@@ -60,9 +56,7 @@ impl CpusWrapper {
             self.got_cpu_frequency = refresh_kind.frequency();
         } else if refresh_kind.frequency() && !self.got_cpu_frequency {
             for (pos, proc_) in self.cpus.iter_mut().enumerate() {
-                unsafe {
-                    proc_.inner.frequency = get_frequency_for_cpu(pos);
-                }
+                proc_.inner.frequency = get_frequency_for_cpu(pos);
             }
             self.got_cpu_frequency = true;
         }
@@ -72,10 +66,8 @@ impl CpusWrapper {
     }
 
     fn get_cpu_usage(&mut self) {
-        unsafe {
-            get_sys_value_array(&self.mib_cp_time, self.cp_time.get_mut());
-            get_sys_value_array(&self.mib_cp_times, self.cp_times.get_mut());
-        }
+        get_sys_value_array(&self.mib_cp_time, self.cp_time.get_mut());
+        get_sys_value_array(&self.mib_cp_times, self.cp_times.get_mut());
 
         fn compute_cpu_usage(new_cp_time: &[c_ulong], old_cp_time: &[c_ulong]) -> f32 {
             let mut total_new: u64 = 0;
@@ -148,17 +140,15 @@ impl CpuInner {
     }
 }
 
-unsafe fn get_frequency_for_cpu(cpu_nb: usize) -> u64 {
+fn get_frequency_for_cpu(cpu_nb: usize) -> u64 {
     let mut frequency: c_int = 0;
 
     // The information may be missing when running inside a VM.
-    unsafe {
-        if !get_sys_value_by_name(
-            format!("dev.cpu.{cpu_nb}.freq\0").as_bytes(),
-            &mut frequency,
-        ) {
-            frequency = 0;
-        }
+    if !get_sys_value_by_name(
+        format!("dev.cpu.{cpu_nb}.freq\0").as_bytes(),
+        &mut frequency,
+    ) {
+        frequency = 0;
     }
     frequency as _
 }

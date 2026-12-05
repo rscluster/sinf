@@ -1,6 +1,11 @@
-mod utils;
-
-#[cfg(any(feature = "system", feature = "network"))]
+#[cfg(any(
+    feature = "component",
+    feature = "disk",
+    feature = "gpu",
+    feature = "network",
+    feature = "system",
+    feature = "user"
+))]
 pub(crate) mod ffi;
 
 cfg_select! {
@@ -9,6 +14,7 @@ cfg_select! {
         mod motherboard;
         mod process;
         mod product;
+        mod smbios;
         mod system;
 
         pub(crate) use self::cpu::CpuInner;
@@ -93,6 +99,8 @@ mod process;
 mod product;
 #[cfg(any())]
 mod sid;
+#[cfg(any())]
+mod smbios;
 #[cfg(any())]
 mod system;
 #[cfg(any())]

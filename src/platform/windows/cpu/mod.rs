@@ -1,12 +1,9 @@
-mod query;
 mod topology;
-mod vendor;
 
 use crate::{Cpu, CpuRefreshKind, LoadAvg};
 
-pub(crate) use self::query::Query;
-pub(crate) use self::topology::{get_frequencies, get_physical_core_count, init_cpus};
-pub(crate) use self::vendor::get_vendor_id_and_brand;
+pub(crate) use self::topology::{get_physical_core_count, init_cpus};
+pub(crate) use crate::sys::ffi::cpu::{Query, get_frequencies};
 
 pub(crate) fn get_load_average() -> Result<LoadAvg, crate::Error> {
     Err(crate::Error::Unsupported)

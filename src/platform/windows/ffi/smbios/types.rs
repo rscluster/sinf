@@ -65,3 +65,13 @@ pub(crate) struct SMBIOSBaseboardInformation {
 
 // Safety: `SMBIOSBaseboardInformation` is `#[repr(C, packed)]` and holds only plain data fields.
 unsafe impl SMBIOSType for SMBIOSBaseboardInformation {}
+
+/// Copies an SMBIOS structure out of a byte buffer.
+pub(crate) fn read_struct<T: SMBIOSType>(data: &[u8]) -> Option<T> {
+    if data.len() < std::mem::size_of::<T>() {
+        return None;
+    }
+
+    // Safety: the bounds check above and `T: SMBIOSType` guarantee a valid read.
+    Some(unsafe { std::ptr::read_unaligned(data.as_ptr() as *const _) })
+}

@@ -7,6 +7,11 @@ cfg_select! {
     _ => {}
 }
 
+#[cfg(all(not(feature = "apple-sandbox"), feature = "system"))]
+mod cpu;
+#[cfg(all(not(feature = "apple-sandbox"), feature = "system"))]
+pub(crate) use self::cpu::*;
+
 #[cfg(all(
     not(feature = "apple-sandbox"),
     feature = "component",
@@ -32,3 +37,8 @@ mod hid;
     target_arch = "aarch64",
 ))]
 pub(crate) use self::hid::*;
+
+#[cfg(all(feature = "system", not(feature = "apple-sandbox")))]
+mod system;
+#[cfg(all(feature = "system", not(feature = "apple-sandbox")))]
+pub(crate) use self::system::*;

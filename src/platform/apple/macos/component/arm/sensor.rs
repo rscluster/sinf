@@ -1,14 +1,8 @@
-use objc2_core_foundation::CFRetained;
-use objc2_io_kit::IOHIDServiceClient;
-
-use crate::sys::inner::ffi::{
-    IOHIDEventFieldBase, IOHIDEventGetFloatValue, IOHIDServiceClientCopyEvent,
-    kIOHIDEventTypeTemperature,
-};
+use crate::sys::macos::ffi::hid::HidServiceClient;
 
 pub(crate) struct ComponentInner {
     id: Option<String>,
-    service: CFRetained<IOHIDServiceClient>,
+    service: HidServiceClient,
     temperature: Option<f32>,
     label: String,
     max: f32,
@@ -16,17 +10,13 @@ pub(crate) struct ComponentInner {
     pub(crate) updated: bool,
 }
 
-// SAFETY: `ComponentInner::service` is never updated, so making the type `Sync` and `Send` is safe.
-unsafe impl Send for ComponentInner {}
-unsafe impl Sync for ComponentInner {}
-
 impl ComponentInner {
     pub(crate) fn new(
         id: Option<String>,
         label: String,
         max: Option<f32>,
         critical: Option<f32>,
-        service: CFRetained<IOHIDServiceClient>,
+        service: HidServiceClient,
     ) -> Self {
         Self {
             id,
@@ -60,23 +50,13 @@ impl ComponentInner {
     }
 
     pub(crate) fn refresh(&mut self) {
-        unsafe {
-            let Some(event) =
-                IOHIDServiceClientCopyEvent(&self.service, kIOHIDEventTypeTemperature, 0, 0)
-            else {
-                self.temperature = None;
-                return;
-            };
-            // SAFETY: `IOHIDServiceClientCopyEvent` is a "copy" function (+1 retain count).
-            let event = CFRetained::from_raw(event);
-
-            let temperature =
-                IOHIDEventGetFloatValue(&event, IOHIDEventFieldBase(kIOHIDEventTypeTemperature))
-                    as _;
-            self.temperature = Some(temperature);
-            if temperature > self.max {
-                self.max = temperature;
-            }
+        let Some(temperature) = self.service.temperature() else {
+            self.temperature = None;
+            return;
+        };
+        self.temperature = Some(temperature);
+        if temperature > self.max {
+            self.max = temperature;
         }
     }
 }

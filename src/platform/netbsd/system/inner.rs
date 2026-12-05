@@ -1,4 +1,8 @@
 use super::*;
+use std::ffi::CStr;
+
+use crate::sys::ffi::process::{KInfoProc, WrapMap};
+use crate::sys::ffi::system::{difftime, get_system_info, load_average, memory_info, now_secs};
 
 impl SystemInner {
     pub(crate) fn new() -> Result<Self, Error> {
@@ -20,15 +24,9 @@ impl SystemInner {
             return;
         }
 
-        let mib = [libc::CTL_VM, ffi::VM_UVMEXP2];
-        let mut info = MaybeUninit::<ffi::uvmexp_sysctl>::uninit();
-
-        let info = unsafe {
-            if !get_sys_value(&mib, &mut info) {
-                sinf_debug!("failed to get memory information: failed to query uvmexp information");
-                return;
-            }
-            info.assume_init()
+        let Some(info) = memory_info() else {
+            sinf_debug!("failed to get memory information: failed to query uvmexp information");
+            return;
         };
 
         if refresh_kind.ram() {
@@ -63,7 +61,7 @@ impl SystemInner {
         processes_to_update: ProcessesToUpdate<'_>,
         refresh_kind: ProcessRefreshKind,
     ) -> usize {
-        unsafe { self.refresh_procs(processes_to_update, refresh_kind) }
+        self.refresh_procs(processes_to_update, refresh_kind)
     }
 
     // COMMON PART Move this into a "common" file to avoid duplication.
@@ -117,84 +115,64 @@ impl SystemInner {
     }
 
     pub(crate) fn uptime() -> Result<u64, Error> {
-        unsafe {
-            let csec = libc::time(std::ptr::null_mut());
-
-            Ok(libc::difftime(csec, Self::boot_time()? as _) as u64)
-        }
+        Ok(difftime(now_secs(), Self::boot_time()? as _) as u64)
     }
 
     pub(crate) fn boot_time() -> Result<u64, Error> {
-        boot_time()
+        crate::platform::bsd::ffi::system::boot_time()
     }
 
     pub(crate) fn load_average() -> Result<LoadAvg, Error> {
-        let mut loads = vec![0f64; 3];
-        unsafe {
-            if libc::getloadavg(loads.as_mut_ptr(), 3) == -1 {
-                Err(Error::from("getloadavg failed"))
-            } else {
-                Ok(LoadAvg {
-                    one: loads[0],
-                    five: loads[1],
-                    fifteen: loads[2],
-                })
-            }
+        match load_average() {
+            Some(loads) => Ok(LoadAvg {
+                one: loads[0],
+                five: loads[1],
+                fifteen: loads[2],
+            }),
+            None => Err(Error::from("getloadavg failed")),
         }
     }
 
     pub(crate) fn name() -> Result<String, Error> {
         let mut os_type: [c_int; 2] = [0; 2];
-        unsafe {
-            init_mib(b"kern.ostype\0", &mut os_type);
-            Ok(get_system_info(&os_type).unwrap_or_else(|| "NetBSD".to_owned()))
-        }
+        init_mib(b"kern.ostype\0", &mut os_type);
+        Ok(get_system_info(&os_type).unwrap_or_else(|| "NetBSD".to_owned()))
     }
 
     pub(crate) fn os_version() -> Result<String, Error> {
         let mut os_release: [c_int; 2] = [0; 2];
-        unsafe {
-            init_mib(b"kern.osrelease\0", &mut os_release);
-            // Returns a value like "13.0-RELEASE"; keep everything up to the "-".
-            match get_system_info(&os_release)
-                .and_then(|s| s.split('-').next().map(|s| s.to_owned()))
-            {
-                Some(info) => Ok(info),
-                None => Err(Error::Other("failed to retrieve OS version".into())),
-            }
+        init_mib(b"kern.osrelease\0", &mut os_release);
+        // Returns a value like "13.0-RELEASE"; keep everything up to the "-".
+        match get_system_info(&os_release).and_then(|s| s.split('-').next().map(|s| s.to_owned())) {
+            Some(info) => Ok(info),
+            None => Err(Error::Other("failed to retrieve OS version".into())),
         }
     }
 
     pub(crate) fn long_os_version() -> Result<String, Error> {
         let mut os_release: [c_int; 2] = [0; 2];
-        unsafe {
-            init_mib(b"kern.version\0", &mut os_release);
-            match get_system_info(&os_release) {
-                Some(info) => Ok(info),
-                None => Err(Error::Other("failed to retrieve long OS version".into())),
-            }
+        init_mib(b"kern.version\0", &mut os_release);
+        match get_system_info(&os_release) {
+            Some(info) => Ok(info),
+            None => Err(Error::Other("failed to retrieve long OS version".into())),
         }
     }
 
     pub(crate) fn host_name() -> Result<String, Error> {
         let mut hostname: [c_int; 2] = [0; 2];
-        unsafe {
-            init_mib(b"kern.hostname\0", &mut hostname);
-            match get_system_info(&hostname) {
-                Some(info) => Ok(info),
-                None => Err(Error::Other("failed to retrieve host name".into())),
-            }
+        init_mib(b"kern.hostname\0", &mut hostname);
+        match get_system_info(&hostname) {
+            Some(info) => Ok(info),
+            None => Err(Error::Other("failed to retrieve host name".into())),
         }
     }
 
     pub(crate) fn kernel_version() -> Result<String, Error> {
-        unsafe {
-            let mut kern_version: libc::c_int = 0;
-            if get_sys_value_by_name(b"kern.osrevision\0", &mut kern_version) {
-                Ok(kern_version.to_string())
-            } else {
-                Err(Error::Other("failed to retrieve kernel version".into()))
-            }
+        let mut kern_version: libc::c_int = 0;
+        if get_sys_value_by_name(b"kern.osrevision\0", &mut kern_version) {
+            Ok(kern_version.to_string())
+        } else {
+            Err(Error::Other("failed to retrieve kernel version".into()))
         }
     }
 
@@ -214,48 +192,39 @@ impl SystemInner {
         let mut arch_str: [u8; 32] = [0; 32];
         let mib = [ffi::CTL_HW as _, ffi::HW_MACHINE as _];
 
-        unsafe {
-            if get_sys_value(&mib, &mut arch_str) {
-                CStr::from_bytes_until_nul(&arch_str)
-                    .ok()
-                    .and_then(|res| match res.to_str() {
-                        Ok(arch) => Some(arch.to_string()),
-                        Err(_) => None,
-                    })
-            } else {
-                None
-            }
+        if get_sys_value(&mib, &mut arch_str) {
+            CStr::from_bytes_until_nul(&arch_str)
+                .ok()
+                .and_then(|res| res.to_str().ok().map(str::to_string))
+        } else {
+            None
         }
     }
 
     pub(crate) fn physical_core_count() -> Result<usize, Error> {
         let mut physical_core_count: u32 = 0;
 
-        unsafe {
-            if get_sys_value_by_name(b"hw.ncpu\0", &mut physical_core_count) {
-                Ok(physical_core_count as _)
-            } else {
-                Err(Error::Other(
-                    "failed to retrieve physical core count".into(),
-                ))
-            }
+        if get_sys_value_by_name(b"hw.ncpu\0", &mut physical_core_count) {
+            Ok(physical_core_count as _)
+        } else {
+            Err(Error::Other(
+                "failed to retrieve physical core count".into(),
+            ))
         }
     }
 
     pub(crate) fn open_files_limit() -> Result<usize, Error> {
         let mut value = 0u32;
-        unsafe {
-            if get_sys_value_by_name(b"kern.maxfiles\0", &mut value) {
-                Ok(value as _)
-            } else {
-                Err(Error::Other("failed to retrieve open files limit".into()))
-            }
+        if get_sys_value_by_name(b"kern.maxfiles\0", &mut value) {
+            Ok(value as _)
+        } else {
+            Err(Error::Other("failed to retrieve open files limit".into()))
         }
     }
 }
 
 impl SystemInner {
-    unsafe fn refresh_procs(
+    fn refresh_procs(
         &mut self,
         processes_to_update: ProcessesToUpdate<'_>,
         refresh_kind: ProcessRefreshKind,
@@ -265,43 +234,29 @@ impl SystemInner {
             ProcessesToUpdate::Some(&[pid]) => (libc::KERN_PROC_PID, pid.as_u32() as c_int),
             _ => (libc::KERN_PROC_ALL, 0),
         };
-        let Some(kd) = self.system_info.kd else {
+        let Some(kd) = self.system_info.kd.as_ref() else {
             return 0;
         };
 
-        let mut count = 0;
-        let kvm_procs = unsafe {
-            ffi::kvm_getproc2(
-                kd.as_ptr(),
-                op,
-                arg,
-                std::mem::size_of::<libc::kinfo_proc2>(),
-                &mut count,
-            )
-        };
-        if count < 1 {
+        let Some(kvm_procs) = kd.processes(op, arg) else {
             sinf_debug!("kvm_getproc2 returned nothing...");
             return 0;
-        }
-        if kvm_procs.is_null() {
-            sinf_debug!("kvm process list is null");
-            return 0;
-        }
+        };
 
         #[inline(always)]
-        fn real_filter(e: &libc::kinfo_proc2, filter: &[Pid]) -> bool {
+        fn real_filter(e: &KInfoProc, filter: &[Pid]) -> bool {
             filter.contains(&Pid(e.p_pid))
         }
 
         #[inline(always)]
-        fn empty_filter(_e: &libc::kinfo_proc2, _filter: &[Pid]) -> bool {
+        fn empty_filter(_e: &KInfoProc, _filter: &[Pid]) -> bool {
             true
         }
 
         #[allow(clippy::type_complexity)]
         let (filter, filter_callback): (
             &[Pid],
-            &(dyn Fn(&libc::kinfo_proc2, &[Pid]) -> bool + Sync + Send),
+            &(dyn Fn(&KInfoProc, &[Pid]) -> bool + Sync + Send),
         ) = match processes_to_update {
             ProcessesToUpdate::All => (&[], &empty_filter),
             ProcessesToUpdate::Some(pids) => {
@@ -320,31 +275,27 @@ impl SystemInner {
             #[cfg(not(feature = "multithread"))]
             use std::iter::Iterator as IterTrait;
 
-            unsafe {
-                let kvm_procs: &mut [utils::KInfoProc] =
-                    std::slice::from_raw_parts_mut(kvm_procs as _, count as _);
+            let kvm_procs = kvm_procs.as_slice();
+            let system_info = &self.system_info;
+            let now = get_now();
+            let proc_list = WrapMap::new(&mut self.process_list);
 
-                let system_info = &self.system_info;
-                let now = get_now();
-                let proc_list = utils::WrapMap(UnsafeCell::new(&mut self.process_list));
-
-                IterTrait::filter_map(crate::support::utils::into_iter(kvm_procs), |kproc| {
-                    if !filter_callback(kproc, filter) {
-                        return None;
-                    }
-                    let ret = crate::sys::process::get_process_data(
-                        kproc,
-                        &proc_list,
-                        now,
-                        refresh_kind,
-                        system_info,
-                    )
-                    .ok()?;
-                    nb_updated.fetch_add(1, Ordering::Relaxed);
-                    ret
-                })
-                .collect::<Vec<_>>()
-            }
+            IterTrait::filter_map(crate::support::utils::into_iter(kvm_procs), |kproc| {
+                if !filter_callback(kproc, filter) {
+                    return None;
+                }
+                let ret = crate::sys::process::get_process_data(
+                    kproc,
+                    &proc_list,
+                    now,
+                    refresh_kind,
+                    system_info,
+                )
+                .ok()?;
+                nb_updated.fetch_add(1, Ordering::Relaxed);
+                ret
+            })
+            .collect::<Vec<_>>()
         };
 
         for process in new_processes {

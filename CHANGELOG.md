@@ -75,6 +75,11 @@ All notable changes to this project will be documented in this file.
   health lookups.
 - New public types are re-exported from their modules and `sinf::prelude`, with
   `serde` support for the value types.
+- Refactored every backend so raw FFI lives under `src/platform/**/ffi/`
+  (`ffi/<domain>.rs`): extern declarations, syscalls, ioctls, handles, pointers
+  and minimal conversions. Platform logic/parsing stays outside `ffi/`, and all
+  public modules remain `#![forbid(unsafe_code)]`. All `unsafe` code in the
+  crate is now confined to the `ffi/` directories.
 
 ### Fixed
 
@@ -104,6 +109,8 @@ All notable changes to this project will be documented in this file.
 - Documented extended memory/CPU/disk/network/process APIs, task availability,
   `thread_kind` semantics, Linux/Android platform limitations and multithread
   behavior.
+- Updated the structural conventions in English and Spanish with the new
+  per-platform `ffi/<domain>.rs` layout and the final safety boundary.
 
 [v0.1.1]: https://github.com/rscluster/sinf/compare/v0.1.0...v0.1.1
 

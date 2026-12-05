@@ -3,7 +3,9 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use crate::WirelessInfo;
-use crate::sys::utils::{NLM_F_DUMP, NLM_F_REQUEST, Netlink, attribute, attributes, push_u16};
+use crate::sys::ffi::netlink::{
+    NLM_F_DUMP, NLM_F_REQUEST, Netlink, attribute, attributes, push_u16,
+};
 
 const NETLINK_GENERIC: libc::c_int = 16;
 const GENL_ID_CTRL: u16 = 0x10;

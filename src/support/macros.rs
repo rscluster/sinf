@@ -60,12 +60,7 @@ macro_rules! retry_eintr {
         retry_eintr!({ retry_eintr!(@reset_errno); $($t)+ })
     };
     (@reset_errno) => {{
-        #[allow(unused_unsafe)]
-        let errno = unsafe { crate::platform::unix::libc_errno() };
-        if !errno.is_null() {
-            #[allow(unused_unsafe)]
-            unsafe { *errno = 0; }
-        }
+        crate::platform::unix::clear_errno();
     }};
     (null => $($t:tt)+) => {{
         loop {

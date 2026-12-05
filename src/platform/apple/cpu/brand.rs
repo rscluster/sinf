@@ -1,4 +1,4 @@
-use crate::sys::utils::get_sysctl_str;
+use crate::sys::ffi::system::sysctl_string;
 
 fn machine_brand(machine: &str) -> &'static str {
     let mut parts = machine.split(',');
@@ -48,12 +48,12 @@ fn machine_brand(machine: &str) -> &'static str {
 
 pub(crate) fn get_vendor_id_and_brand() -> (String, String) {
     // On Apple M1, `sysctl machdep.cpu.vendor` returns "", so fall back to "Apple".
-    let vendor = get_sysctl_str(b"machdep.cpu.vendor\0").unwrap_or_else(|| "Apple".to_owned());
+    let vendor = sysctl_string(b"machdep.cpu.vendor\0").unwrap_or_else(|| "Apple".to_owned());
 
-    if let Some(brand) = get_sysctl_str(b"machdep.cpu.brand_string\0") {
+    if let Some(brand) = sysctl_string(b"machdep.cpu.brand_string\0") {
         return (vendor, brand);
     }
 
-    let machine = get_sysctl_str(b"hw.machine\0").unwrap_or_default();
+    let machine = sysctl_string(b"hw.machine\0").unwrap_or_default();
     (vendor, machine_brand(&machine).to_owned())
 }

@@ -55,7 +55,7 @@ impl ProcessInner {
 
     pub(crate) fn kill_with(&self, signal: Signal) -> Option<bool> {
         let c_signal = crate::sys::system::convert_signal(signal)?;
-        unsafe { Some(libc::kill(self.pid.0, c_signal) == 0) }
+        Some(crate::sys::ffi::process::kill(self.pid.0, c_signal))
     }
 
     pub(crate) fn name(&self) -> &OsStr {
@@ -163,14 +163,7 @@ impl ProcessInner {
     }
 
     pub(crate) fn session_id(&self) -> Option<Pid> {
-        unsafe {
-            let session_id = libc::getsid(self.pid.0);
-            if session_id < 0 {
-                None
-            } else {
-                Some(Pid(session_id))
-            }
-        }
+        crate::sys::ffi::process::session_id(self.pid.0).map(Pid)
     }
 
     pub(crate) fn thread_kind(&self) -> Option<ThreadKind> {

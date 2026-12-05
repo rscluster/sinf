@@ -2,55 +2,35 @@ use super::*;
 
 impl SystemInner {
     pub(crate) fn refresh_memory_specifics(&mut self, refresh_kind: MemoryRefreshKind) {
-        let mut mib = [libc::CTL_VM as _, libc::VM_SWAPUSAGE as _];
+        if refresh_kind.swap()
+            && let Some(usage) = ffi::system::swap_usage()
+        {
+            self.swap_total = usage.xsu_total;
+            self.swap_free = usage.xsu_avail;
+        }
 
-        unsafe {
-            if refresh_kind.swap() {
-                // Retrieve system values.
-                let mut xs: libc::xsw_usage = mem::zeroed::<libc::xsw_usage>();
-                if get_sys_value(
-                    mem::size_of::<libc::xsw_usage>(),
-                    &mut xs as *mut _ as *mut c_void,
-                    &mut mib,
-                ) {
-                    self.swap_total = xs.xsu_total;
-                    self.swap_free = xs.xsu_avail;
+        if refresh_kind.ram() {
+            if self.mem_total < 1 {
+                let mut mib = [libc::CTL_HW as _, libc::HW_MEMSIZE as _];
+                if let Some(total) = ffi::system::sysctl_mib_u64(&mut mib) {
+                    self.mem_total = total;
                 }
             }
-            if refresh_kind.ram() {
-                mib[0] = libc::CTL_HW as _;
-                mib[1] = libc::HW_MEMSIZE as _;
-                // Retrieve RAM information.
-                if self.mem_total < 1 {
-                    get_sys_value(
-                        mem::size_of::<u64>(),
-                        &mut self.mem_total as *mut u64 as *mut c_void,
-                        &mut mib,
-                    );
-                }
-                let mut count: u32 = libc::HOST_VM_INFO64_COUNT as _;
-                let mut stat = mem::zeroed::<vm_statistics64>();
-                if host_statistics64(
-                    self.port,
-                    libc::HOST_VM_INFO64,
-                    &mut stat as *mut vm_statistics64 as *mut _,
-                    &mut count,
-                ) == libc::KERN_SUCCESS
-                {
-                    // From the Apple XNU documentation: https://github.com/apple-oss-distributions/xnu/blob/main/doc/vm/memorystatus_notify.md#available-memory
-                    self.mem_available = u64::from(stat.active_count)
-                        .saturating_add(u64::from(stat.inactive_count))
-                        .saturating_add(u64::from(stat.free_count))
-                        .saturating_mul(self.page_size_b);
-                    self.mem_used = u64::from(stat.internal_page_count)
-                        .saturating_sub(u64::from(stat.purgeable_count))
-                        .saturating_add(u64::from(stat.wire_count))
-                        .saturating_add(u64::from(stat.compressor_page_count))
-                        .saturating_mul(self.page_size_b);
-                    self.mem_free = u64::from(stat.free_count)
-                        .saturating_sub(u64::from(stat.speculative_count))
-                        .saturating_mul(self.page_size_b);
-                }
+
+            if let Some(stat) = ffi::mach::vm_statistics(self.port) {
+                // From the Apple XNU documentation: https://github.com/apple-oss-distributions/xnu/blob/main/doc/vm/memorystatus_notify.md#available-memory
+                self.mem_available = u64::from(stat.active_count)
+                    .saturating_add(u64::from(stat.inactive_count))
+                    .saturating_add(u64::from(stat.free_count))
+                    .saturating_mul(self.page_size_b);
+                self.mem_used = u64::from(stat.internal_page_count)
+                    .saturating_sub(u64::from(stat.purgeable_count))
+                    .saturating_add(u64::from(stat.wire_count))
+                    .saturating_add(u64::from(stat.compressor_page_count))
+                    .saturating_mul(self.page_size_b);
+                self.mem_free = u64::from(stat.free_count)
+                    .saturating_sub(u64::from(stat.speculative_count))
+                    .saturating_mul(self.page_size_b);
             }
         }
     }

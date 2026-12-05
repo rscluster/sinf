@@ -6,12 +6,11 @@ use objc2_core_foundation::{
     kCFURLVolumeTotalCapacityKey,
 };
 
+use crate::sys::ffi::disk::{build_requested_properties, get_disk_properties, get_int_value};
 use crate::{DiskKind, DiskRefreshKind, DiskUsage};
 
 use super::DiskInner;
-use super::properties::{
-    build_requested_properties, get_available_volume_space, get_disk_properties, get_int_value,
-};
+use super::properties::get_available_volume_space;
 
 impl DiskInner {
     pub(crate) fn kind(&self) -> DiskKind {
@@ -55,34 +54,32 @@ impl DiskInner {
         self.refresh_io(refresh_kind);
 
         if refresh_kind.storage() {
-            unsafe {
-                if let Some(requested_properties) = build_requested_properties(&[
-                    kCFURLVolumeTotalCapacityKey,
-                    kCFURLVolumeAvailableCapacityKey,
-                    kCFURLVolumeAvailableCapacityForImportantUsageKey,
-                ]) {
-                    match get_disk_properties(&self.volume_url, &requested_properties) {
-                        Some(disk_props) => {
-                            match get_int_value(&disk_props, kCFURLVolumeTotalCapacityKey) {
-                                Some(total_space) => self.total_space = total_space,
-                                None => {
-                                    sinf_debug!("Failed to get disk total space");
-                                }
-                            }
-                            match get_available_volume_space(&disk_props) {
-                                Some(available_space) => self.available_space = available_space,
-                                None => {
-                                    sinf_debug!("Failed to get disk available space");
-                                }
+            if let Some(requested_properties) = build_requested_properties(&[
+                kCFURLVolumeTotalCapacityKey,
+                kCFURLVolumeAvailableCapacityKey,
+                kCFURLVolumeAvailableCapacityForImportantUsageKey,
+            ]) {
+                match get_disk_properties(self.url(), &requested_properties) {
+                    Some(disk_props) => {
+                        match get_int_value(&disk_props, kCFURLVolumeTotalCapacityKey) {
+                            Some(total_space) => self.total_space = total_space,
+                            None => {
+                                sinf_debug!("Failed to get disk total space");
                             }
                         }
-                        None => {
-                            sinf_debug!("Failed to get disk properties");
+                        match get_available_volume_space(&disk_props) {
+                            Some(available_space) => self.available_space = available_space,
+                            None => {
+                                sinf_debug!("Failed to get disk available space");
+                            }
                         }
                     }
-                } else {
-                    sinf_debug!("failed to create volume key list, skipping refresh");
+                    None => {
+                        sinf_debug!("Failed to get disk properties");
+                    }
                 }
+            } else {
+                sinf_debug!("failed to create volume key list, skipping refresh");
             }
         }
 

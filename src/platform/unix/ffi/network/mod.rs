@@ -1,13 +1,13 @@
-use std::collections::HashMap;
-use std::collections::HashSet;
-use std::ffi::{CStr, OsString};
+use std::ffi::CStr;
 use std::marker::PhantomData;
 use std::net::IpAddr;
-use std::os::raw::c_char;
-use std::os::unix::ffi::OsStringExt;
 use std::ptr::null_mut;
 
-use crate::{IpNetwork, MacAddr};
+use crate::MacAddr;
+
+pub(crate) mod address;
+
+use self::address::sockaddr_to_network_addr;
 
 /// Yields an interface name and address.
 pub(crate) struct InterfaceAddress {
@@ -53,47 +53,30 @@ pub(crate) struct InterfaceAddressHelper {
 }
 
 impl InterfaceAddressHelper {
-    pub(crate) fn name(&self) -> Option<OsString> {
-        // Safety: `addr` is valid for the lifetime of this body and is not mutated.
-        let addr_ref: &libc::ifaddrs = unsafe { &*self.ifap };
+    fn addr(&self) -> &libc::ifaddrs {
+        // Safety: `ifap` is valid for the lifetime of this body and is not mutated.
+        unsafe { &*self.ifap }
+    }
 
-        let c_str = addr_ref.ifa_name as *const c_char;
-
-        // Safety: `ifa_name` is a NUL-terminated interface name.
-        let bytes = unsafe { CStr::from_ptr(c_str).to_bytes() };
-        // Interface names may carry the form `<interface name>:<sub-interface index>`.
-        let bytes = if let Some(pos) = bytes.iter().rposition(|b| *b == b':') {
-            bytes[..pos].to_owned()
-        } else {
-            bytes.to_owned()
-        };
-        if bytes.is_empty() {
-            None
-        } else {
-            Some(OsString::from_vec(bytes))
+    pub(crate) fn name(&self) -> Option<&CStr> {
+        let name = self.addr().ifa_name;
+        if name.is_null() {
+            return None;
         }
+        // Safety: `ifa_name` is a NUL-terminated interface name.
+        Some(unsafe { CStr::from_ptr(name) })
     }
 
     pub(crate) fn ip(&self) -> Option<IpAddr> {
-        // Safety: `addr` is valid for the lifetime of this body and is not mutated.
-        let addr_ref: &libc::ifaddrs = unsafe { &*self.ifap };
-
-        sockaddr_to_network_addr(addr_ref.ifa_addr as *const libc::sockaddr)
+        sockaddr_to_network_addr(self.addr().ifa_addr)
     }
 
-    pub(crate) fn prefix(&self) -> u8 {
-        // Safety: `addr` is valid for the lifetime of this body and is not mutated.
-        let addr_ref: &libc::ifaddrs = unsafe { &*self.ifap };
-        let netmask = sockaddr_to_network_addr(addr_ref.ifa_netmask as *const libc::sockaddr);
-        netmask
-            .and_then(|netmask| ip_mask_to_prefix(netmask).ok())
-            .unwrap_or(0)
+    pub(crate) fn netmask(&self) -> Option<IpAddr> {
+        sockaddr_to_network_addr(self.addr().ifa_netmask)
     }
 
     pub(crate) fn mac_addr(&self) -> Option<MacAddr> {
-        // Safety: `addr` is valid for the lifetime of this body and is not mutated.
-        let addr_ref: &libc::ifaddrs = unsafe { &*self.ifap };
-        unsafe { parse_interface_address(addr_ref) }
+        unsafe { parse_interface_address(self.addr()) }
     }
 }
 
@@ -180,40 +163,3 @@ unsafe fn parse_interface_address(ifap: &libc::ifaddrs) -> Option<MacAddr> {
         }
     }
 }
-
-pub(crate) fn refresh_network_interfaces(interfaces: &mut HashMap<OsString, crate::NetworkData>) {
-    let Some(interface_iter) = InterfaceAddress::new() else {
-        return;
-    };
-    let mut ifaces: HashMap<OsString, HashSet<IpNetwork>> = HashMap::new();
-
-    for entry in interface_iter.iter() {
-        if let Some(interface_name) = entry.name()
-            // Do work only when the existing interfaces contain this one.
-            && let Some(interface) = interfaces.get_mut(&interface_name)
-        {
-            if let Some(mac_addr) = entry.mac_addr() {
-                interface.inner.mac_addr = mac_addr;
-            }
-            if let Some(ip) = entry.ip() {
-                let prefix = entry.prefix();
-                ifaces
-                    .entry(interface_name)
-                    .and_modify(|values| {
-                        values.insert(IpNetwork { addr: ip, prefix });
-                    })
-                    .or_insert(HashSet::from([IpNetwork { addr: ip, prefix }]));
-            }
-        }
-    }
-
-    for (interface_name, ip_networks) in ifaces {
-        if let Some(interface) = interfaces.get_mut(&interface_name) {
-            interface.inner.ip_networks = ip_networks.into_iter().collect::<Vec<_>>();
-        }
-    }
-}
-
-pub(crate) mod address;
-
-use self::address::{ip_mask_to_prefix, sockaddr_to_network_addr};

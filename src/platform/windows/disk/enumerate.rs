@@ -1,21 +1,15 @@
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 
+use crate::sys::ffi::disk::{
+    DriveType, drive_type, get_logical_drive_strings, get_volume_guid_paths,
+    get_volume_information, get_volume_path_names_for_volume_name, get_volume_serial_number,
+};
 use crate::{Disk, DiskKind, DiskRefreshKind};
 
-use windows::Win32::Storage::FileSystem::GetDriveTypeW;
-use windows::Win32::System::WindowsProgramming::{
-    DRIVE_CDROM, DRIVE_FIXED, DRIVE_REMOTE, DRIVE_REMOVABLE,
-};
-use windows::core::PCWSTR;
-
 use super::DiskInner;
-use super::volume::{
-    get_logical_drive_strings, get_volume_guid_paths, get_volume_information,
-    get_volume_path_names_for_volume_name, get_volume_serial_number,
-};
 
-pub(crate) unsafe fn get_list(
+pub(crate) fn get_list(
     disks: &mut Vec<Disk>,
     remove_not_listed_disks: bool,
     refreshes: DiskRefreshKind,
@@ -42,22 +36,21 @@ pub(crate) unsafe fn get_list(
 
 fn get_local_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
     for volume_name in get_volume_guid_paths() {
-        let mount_paths = unsafe { get_volume_path_names_for_volume_name(&volume_name[..]) };
+        let mount_paths = get_volume_path_names_for_volume_name(&volume_name[..]);
         if mount_paths.is_empty() {
             continue;
         }
 
-        let raw_volume_name = PCWSTR::from_raw(volume_name.as_ptr());
-        let drive_type = unsafe { GetDriveTypeW(raw_volume_name) };
-
-        if !matches!(drive_type, DRIVE_FIXED | DRIVE_REMOVABLE | DRIVE_CDROM) {
+        let (is_local, is_removable) = match drive_type(&volume_name) {
+            DriveType::Fixed => (true, false),
+            DriveType::Removable | DriveType::Cdrom => (true, true),
+            _ => (false, false),
+        };
+        if !is_local {
             continue;
         }
 
-        let is_removable = matches!(drive_type, DRIVE_REMOVABLE | DRIVE_CDROM);
-
-        let Some((name, file_system, is_read_only)) = get_volume_information(raw_volume_name)
-        else {
+        let Some((name, file_system, is_read_only)) = get_volume_information(&volume_name) else {
             continue;
         };
 
@@ -79,7 +72,7 @@ fn get_local_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
             }
 
             // FIXME: replace with `std::os::windows::fs::MetadataExt::volume_serial_number` once it is stable: https://github.com/rust-lang/rust/issues/63010
-            let volume_serial_number = unsafe { get_volume_serial_number(&mount_path) };
+            let volume_serial_number = get_volume_serial_number(&mount_path);
 
             let s_mount_point =
                 OsString::from_wide(&mount_path[..mount_path.len().saturating_sub(1)]);
@@ -103,14 +96,11 @@ fn get_local_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
 
 fn get_remote_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
     for mount_path in get_logical_drive_strings() {
-        let raw_mount_path = PCWSTR::from_raw(mount_path.as_ptr());
-        let drive_type = unsafe { GetDriveTypeW(raw_mount_path) };
-
-        if drive_type != DRIVE_REMOTE {
+        if drive_type(&mount_path) != DriveType::Remote {
             continue;
         }
 
-        let Some((name, file_system, is_read_only)) = get_volume_information(raw_mount_path) else {
+        let Some((name, file_system, is_read_only)) = get_volume_information(&mount_path) else {
             continue;
         };
 
@@ -135,7 +125,7 @@ fn get_remote_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
         }
 
         // FIXME: replace with `std::os::windows::fs::MetadataExt::volume_serial_number` when stable https://github.com/rust-lang/rust/issues/63010
-        let volume_serial_number = unsafe { get_volume_serial_number(&mount_path) };
+        let volume_serial_number = get_volume_serial_number(&mount_path);
 
         let s_mount_point = OsString::from_wide(&mount_path[..mount_path.len().saturating_sub(1)]);
 

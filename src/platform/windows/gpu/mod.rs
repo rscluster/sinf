@@ -1,24 +1,10 @@
-use std::mem::MaybeUninit;
+use std::collections::HashMap;
 
-use windows::Win32::Foundation::{ERROR_SUCCESS, LUID};
-use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
-    IDXGIAdapter3, IDXGIFactory6,
+use crate::sys::ffi::gpu::{
+    AdapterLuid, GpuUtilizationQuery, UtilizationItem, adapter_address, dxgi_adapters,
+    pci_addresses,
 };
-use windows::Win32::System::Performance::{
-    PDH_HCOUNTER, PDH_HQUERY, PdhCloseQuery, PdhOpenQueryW, PdhRemoveCounter,
-};
-use windows::core::{Interface, PCWSTR};
-
 use crate::{Gpu, PCI};
-
-mod adapter;
-mod devices;
-mod pdh;
-
-use self::adapter::LUIDAdapter;
-use self::devices::{get_all_pcis, utf16_to_string};
-use self::pdh::{get_english_counter, query_gpu_utilization};
 
 pub(crate) struct GpuInner {
     total_memory: Option<u64>,
@@ -28,7 +14,7 @@ pub(crate) struct GpuInner {
     vendor: Option<String>,
     pci: PCI,
     pub(crate) updated: bool,
-    luid: LUID,
+    luid: AdapterLuid,
 }
 
 impl GpuInner {
@@ -52,137 +38,116 @@ impl GpuInner {
     }
 }
 
-// SAFETY: PDH query handles are process-wide and are only mutated through
-// `GpusInner::refresh(&mut self)`. Public shared access only reads cached GPUs.
-unsafe impl Send for GpusInner {}
-// SAFETY: See the `Send` impl above; no shared reference calls PDH.
-unsafe impl Sync for GpusInner {}
-
 pub(crate) struct GpusInner {
     pub(crate) gpus: Vec<Gpu>,
-    query: Option<PDH_HQUERY>,
-    gpu_query: Option<PDH_HCOUNTER>,
-}
-
-impl Drop for GpusInner {
-    fn drop(&mut self) {
-        if let Some(gpu_query) = self.gpu_query
-            && !gpu_query.is_invalid()
-        {
-            unsafe {
-                PdhRemoveCounter(gpu_query);
-            }
-        }
-        if let Some(query) = self.query
-            && !query.is_invalid()
-        {
-            unsafe {
-                PdhCloseQuery(query);
-            }
-        }
-    }
+    query: Option<GpuUtilizationQuery>,
 }
 
 impl GpusInner {
     pub(crate) fn new() -> Result<Self, crate::Error> {
-        unsafe {
-            let mut ret = GpusInner {
-                gpus: Vec::new(),
-                query: None,
-                gpu_query: None,
-            };
-            let mut query = PDH_HQUERY::default();
-            if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) == ERROR_SUCCESS.0 {
-                ret.gpu_query =
-                    get_english_counter(query, r"\GPU Engine(*)\Utilization Percentage");
-                ret.query = Some(query);
-            }
-            Ok(ret)
-        }
+        Ok(Self {
+            gpus: Vec::new(),
+            query: GpuUtilizationQuery::new(),
+        })
     }
 
     pub(crate) fn refresh(&mut self) {
-        unsafe {
-            let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory6>() else {
-                return;
+        let adapters = dxgi_adapters();
+        let mut pcis = None;
+
+        for desc in adapters {
+            let gpu = match self.gpus.iter_mut().find(|gpu| gpu.inner.luid == desc.luid) {
+                Some(gpu) => {
+                    gpu.inner.updated = true;
+                    &mut gpu.inner
+                }
+                None => {
+                    if pcis.is_none() {
+                        pcis = pci_addresses();
+                    }
+                    if let Some(ref pcis) = pcis
+                        && let Some(addr) = adapter_address(desc.luid)
+                        // The `addr` information is not used directly because it may report a "fake" GPU; the PCI list provides the filtering.
+                        && let Some(pci) = pcis.iter().find(|pci| {
+                            pci.bus == addr.bus
+                                && pci.device == addr.device
+                                && pci.function == addr.function
+                        })
+                    {
+                        let gpu = GpuInner {
+                            pci: PCI {
+                                domain: 0,
+                                bus: pci.bus,
+                                device: pci.device,
+                                function: pci.function,
+                            },
+                            vendor: crate::gpu::gpu_vendor_name(desc.vendor_id)
+                                .map(|v| v.to_owned()),
+                            model: Some(desc.description),
+                            total_memory: None,
+                            used_memory: None,
+                            usage: None,
+                            updated: true,
+                            luid: desc.luid,
+                        };
+                        self.gpus.push(Gpu { inner: gpu });
+                        &mut self.gpus.last_mut().unwrap().inner
+                    } else {
+                        continue;
+                    }
+                }
             };
 
-            let mut pcis = None;
-            let mut index = 0;
-            while let Ok(adapter) = factory.EnumAdapters1(index) {
-                index += 1;
+            gpu.total_memory = Some(desc.dedicated_video_memory);
 
-                let Ok(desc) = adapter.GetDesc1() else {
-                    continue;
-                };
-                let gpu = match self
-                    .gpus
-                    .iter_mut()
-                    .find(|gpu| gpu.inner.luid == desc.AdapterLuid)
-                {
-                    Some(gpu) => {
-                        gpu.inner.updated = true;
-                        &mut gpu.inner
-                    }
-                    None => {
-                        if pcis.is_none() {
-                            pcis = get_all_pcis();
-                        }
-                        if let Some(ref pcis) = pcis
-                            && let Some(addr) = LUIDAdapter::new(desc.AdapterLuid)
-                                .and_then(|adapter| adapter.query())
-                            // The `addr` information is not used directly because it may report a "fake" GPU; the PCI list provides the filtering.
-                            && let Some(pci) = pcis.iter().find(|pci| {
-                                pci.bus == addr.BusNumber
-                                    && pci.device == addr.DeviceNumber
-                                    && pci.function == addr.FunctionNumber
-                            })
-                        {
-                            let gpu = GpuInner {
-                                pci: pci.clone(),
-                                vendor: crate::gpu::gpu_vendor_name(desc.VendorId)
-                                    .map(|v| v.to_owned()),
-                                model: Some(utf16_to_string(&desc.Description)),
-                                total_memory: None,
-                                used_memory: None,
-                                usage: None,
-                                updated: true,
-                                luid: desc.AdapterLuid,
-                            };
-                            self.gpus.push(Gpu { inner: gpu });
-                            &mut self.gpus.last_mut().unwrap().inner
-                        } else {
-                            continue;
-                        }
-                    }
-                };
-
-                gpu.total_memory = Some(desc.DedicatedVideoMemory as u64);
-
-                if let Ok(adapter3) = adapter.cast::<IDXGIAdapter3>() {
-                    let mut mem = MaybeUninit::<DXGI_QUERY_VIDEO_MEMORY_INFO>::uninit();
-                    if adapter3
-                        .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, mem.as_mut_ptr())
-                        .is_ok()
-                    {
-                        let mem = mem.assume_init();
-                        gpu.used_memory = Some(mem.CurrentUsage);
-                    }
-                }
+            if let Some(current_usage) = desc.current_usage {
+                gpu.used_memory = Some(current_usage);
             }
+        }
 
-            // Query the usage percentage of each GPU, when available.
-            if let Some(query) = self.query
-                && let Some(gpu_query) = self.gpu_query
-                && self.gpus.iter().any(|gpu| gpu.inner.updated)
-            {
-                let util = query_gpu_utilization(query, gpu_query);
-                for gpu in self.gpus.iter_mut().filter(|gpu| gpu.inner.updated) {
-                    gpu.inner.usage = util
-                        .get(&(gpu.inner.luid.HighPart, gpu.inner.luid.LowPart))
-                        .copied();
-                }
+        // Query the usage percentage of each GPU, when available.
+        if let Some(query) = &self.query
+            && self.gpus.iter().any(|gpu| gpu.inner.updated)
+        {
+            query.refresh();
+            let util = utilization_by_luid(query.utilization_items());
+            for gpu in self.gpus.iter_mut().filter(|gpu| gpu.inner.updated) {
+                gpu.inner.usage = util
+                    .get(&(gpu.inner.luid.high, gpu.inner.luid.low))
+                    .copied();
             }
         }
     }
+}
+
+fn parse_luid(name: &str) -> Option<(i32, u32)> {
+    let pos = name.find("luid_0x")?;
+    let s = &name[pos + 7..];
+
+    let mut parts = s.split('_');
+
+    let high_hex = parts.next().unwrap_or("0");
+    let low_hex = parts
+        .next()
+        .and_then(|s| s.strip_prefix("0x"))
+        .unwrap_or("0");
+
+    if let (Ok(high), Ok(low)) = (
+        u32::from_str_radix(high_hex, 16),
+        u32::from_str_radix(low_hex, 16),
+    ) {
+        Some((high as i32, low))
+    } else {
+        None
+    }
+}
+
+fn utilization_by_luid(items: Vec<UtilizationItem>) -> HashMap<(i32, u32), f32> {
+    let mut result = HashMap::new();
+    for item in items {
+        if let Some(key) = parse_luid(&item.name) {
+            *result.entry(key).or_insert(0.0) += item.value;
+        }
+    }
+    result
 }

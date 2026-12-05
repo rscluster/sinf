@@ -1,114 +1,28 @@
-use crate::platform::unix::users::UserInner;
-use crate::{Error, Gid, Uid, User};
-
-use libc::c_void;
-use objc2_core_foundation::{
-    CFArray, CFRetained, CFString, CFStringBuiltInEncodings, kCFAllocatorDefault, kCFAllocatorNull,
-};
-use objc2_open_directory::{
-    ODNodeRef, ODQueryRef, ODRecordRef, kODAttributeTypePrimaryGroupID, kODAttributeTypeRecordName,
-    kODAttributeTypeUniqueID, kODRecordTypeUsers, kODSessionDefault,
-};
-use std::ptr::null_mut;
 use std::str::FromStr;
 
+use crate::platform::unix::users::UserInner;
+use crate::sys::ffi::users::{self, UserRecord};
+use crate::{Error, Gid, Uid, User};
+
 pub(crate) fn get_users(users: &mut Vec<User>) {
-    let node_name = b"/Local/Default\0";
     users.clear();
 
-    unsafe {
-        let node_name = CFString::with_c_string_no_copy(
-            None,
-            node_name.as_ptr() as *const _,
-            CFStringBuiltInEncodings::EncodingMacRoman.0,
-            kCFAllocatorNull,
-        );
-        let node_ref = ODNodeRef::with_name(
-            kCFAllocatorDefault,
-            kODSessionDefault,
-            node_name.as_deref(),
-            null_mut(),
-        );
-        if node_ref.is_none() {
-            sinf_debug!("get_users failed: `ODNodeRef::with_name` returned nothing");
-            return;
-        }
-        let Some(attr_name) = kODAttributeTypeRecordName else {
-            sinf_debug!("Cannot get attribute for user name");
-            return;
-        };
-        let Some(attr_uid) = kODAttributeTypeUniqueID else {
-            sinf_debug!("Cannot get attribute for user id");
-            return;
-        };
-        let Some(attr_gid) = kODAttributeTypePrimaryGroupID else {
-            sinf_debug!("Cannot get attribute for user group id");
-            return;
-        };
-        #[allow(clippy::missing_transmute_annotations)]
-        let attributes: CFRetained<CFArray<CFString>> = CFArray::from_objects(&[
-            // NSString <-> CFString conversion is "toll-free bridging".
-            std::mem::transmute::<_, &CFString>(attr_name),
-            std::mem::transmute::<_, &CFString>(attr_uid),
-            std::mem::transmute::<_, &CFString>(attr_gid),
-        ]);
-        let Some(query) = ODQueryRef::with_node(
-            kCFAllocatorDefault,
-            node_ref.as_deref(),
-            // NSString <-> CFString conversion is "toll-free bridging".
-            kODRecordTypeUsers.map(|v| std::mem::transmute(v)),
-            None,
-            0,
-            None,
-            Some(&attributes),
-            0,
-            null_mut(),
-        ) else {
-            sinf_debug!("get_users failed: `ODQueryRef::with_node` returned nothing");
-            return;
-        };
-        let Some(results) = ODQueryRef::results(&query, false, null_mut()) else {
-            sinf_debug!("get_users failed: `ODQueryRef::results` returned nothing");
-            return;
-        };
-        let len = results.count();
-        for i in 0..len {
-            if let Some(user) = add_user(results.value_at_index(i)) {
-                users.push(user);
-            }
+    for record in users::local_users() {
+        if let Some(user) = add_user(record) {
+            users.push(user);
         }
     }
 }
 
-fn add_user(result: *const c_void) -> Option<User> {
-    if result.is_null() {
-        return None;
-    }
-    unsafe {
-        let result: &ODRecordRef = &*(result as *const _);
+fn add_user(record: UserRecord) -> Option<User> {
+    // FIXME: Avoid the `to_string` allocation made in `ffi::users`, perhaps by iterating over the
+    // chars to build the integer, or by finding a way to obtain a `&str` from the `CFString`.
+    let uid = libc::uid_t::from_str(&record.uid).ok()?;
+    let gid = libc::gid_t::from_str(&record.gid).ok()?;
 
-        let values = result.values(kODAttributeTypeRecordName, null_mut())?;
-        let values = values.cast_unchecked::<CFString>();
-        let name = values.get(0).map(|v| v.to_string())?;
-
-        let values = result.values(kODAttributeTypeUniqueID, null_mut())?;
-        let values = values.cast_unchecked::<CFString>();
-        // FIXME: Avoid the `to_string` allocation, perhaps by iterating over the chars to build the integer, or by finding a way to obtain a `&str` from the `CFString`.
-        let uid = values
-            .get(0)
-            .and_then(|v| libc::uid_t::from_str(&v.to_string()).ok())?;
-
-        let values = result.values(kODAttributeTypePrimaryGroupID, null_mut())?;
-        let values = values.cast_unchecked::<CFString>();
-        // FIXME: Avoid the `to_string` allocation, perhaps by iterating over the chars to build the integer, or by finding a way to obtain a `&str` from the `CFString`.
-        let gid = values
-            .get(0)
-            .and_then(|v| libc::gid_t::from_str(&v.to_string()).ok())?;
-
-        Some(User {
-            inner: UserInner::new(Uid(uid), Gid(gid), name),
-        })
-    }
+    Some(User {
+        inner: UserInner::new(Uid(uid), Gid(gid), record.name),
+    })
 }
 
 pub(crate) fn new_users() -> Result<Vec<User>, Error> {

@@ -1,6 +1,6 @@
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
 fn property(key: &str) -> Option<String> {
-    crate::sys::macos::system::get_io_platform_property(key)
+    crate::sys::macos::ffi::system::io_platform_property(key)
 }
 
 #[cfg(not(all(target_os = "macos", not(feature = "apple-sandbox"))))]
