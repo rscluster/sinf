@@ -101,7 +101,7 @@ impl GpusInner {
         let mut need_nvidia = Vec::new();
         self.get_non_nvidia_gpus(&mut need_vulkan, &mut need_nvidia);
         if !need_nvidia.is_empty() {
-            self.nvm_lib = unsafe { self::nvidia::NvmlLib::load() };
+            self.nvm_lib = self::nvidia::NvmlLib::load();
             if let Some(nvml) = &self.nvm_lib {
                 nvml.get_nvidia_gpus(&mut self.gpus);
             }
@@ -208,19 +208,6 @@ impl GpusInner {
             }
         }
     }
-}
-
-macro_rules! load_sym {
-    ($lib_handle:ident, $sym_name:literal, $cast_into:ty $(,)?) => {{
-        let sym_name = $sym_name;
-        let sym = libc::dlsym($lib_handle, sym_name.as_ptr());
-        if sym.is_null() {
-            sinf_debug!("Failed to find symbol: {sym_name:?}");
-            None
-        } else {
-            Some(std::mem::transmute::<*mut c_void, $cast_into>(sym))
-        }
-    }};
 }
 
 mod nvidia;

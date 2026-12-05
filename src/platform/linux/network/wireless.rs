@@ -3,60 +3,10 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
+use crate::sys::ffi::wireless::ssid;
 use crate::{NetworkData, WirelessInfo};
 
 use super::nl80211;
-
-const IFNAMSIZ: usize = 16;
-const SIOCGIWESSID: libc::c_ulong = 0x8B1B;
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct IwPoint {
-    pointer: *mut libc::c_void,
-    length: u16,
-    flags: u16,
-}
-
-#[repr(C)]
-union IwReqData {
-    essid: IwPoint,
-}
-
-#[repr(C)]
-struct IwReq {
-    ifr_name: [libc::c_char; IFNAMSIZ],
-    u: IwReqData,
-}
-
-fn ssid(name: &str) -> Option<String> {
-    if name.len() >= IFNAMSIZ {
-        return None;
-    }
-    let mut essid = [0u8; 33];
-    let mut request: IwReq = unsafe { std::mem::zeroed() };
-    for (dst, src) in request.ifr_name.iter_mut().zip(name.as_bytes()) {
-        *dst = *src as libc::c_char;
-    }
-    request.u.essid.pointer = essid.as_mut_ptr() as *mut libc::c_void;
-    request.u.essid.length = (essid.len() - 1) as u16;
-
-    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0) };
-    if fd < 0 {
-        return None;
-    }
-    let result = unsafe { libc::ioctl(fd, SIOCGIWESSID, &mut request) };
-    unsafe {
-        libc::close(fd);
-    }
-    if result < 0 {
-        return None;
-    }
-    let length = unsafe { request.u.essid.length as usize }.min(essid.len());
-    let value = String::from_utf8_lossy(&essid[..length]);
-    let value = value.trim_matches('\0').trim();
-    (!value.is_empty()).then(|| value.to_owned())
-}
 
 fn parse_wireless() -> HashMap<String, WirelessInfo> {
     let Ok(content) = fs::read_to_string("/proc/net/wireless") else {

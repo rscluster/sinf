@@ -1,4 +1,9 @@
 use super::*;
+use crate::sys::ffi::cpu::{ProcessorArchitecture, system_info};
+use crate::sys::ffi::system::{
+    boot_time as ffi_boot_time, dns_hostname, get_reg_string_value, get_reg_value_u32,
+    uptime_seconds,
+};
 
 impl SystemInner {
     fn is_windows_eleven() -> bool {
@@ -12,11 +17,11 @@ impl SystemInner {
 
 impl SystemInner {
     pub(crate) fn uptime() -> Result<u64, Error> {
-        unsafe { Ok(GetTickCount64() / 1_000) }
+        Ok(uptime_seconds())
     }
 
     pub(crate) fn boot_time() -> Result<u64, Error> {
-        unsafe { boot_time() }
+        ffi_boot_time()
     }
 
     pub(crate) fn load_average() -> Result<LoadAvg, Error> {
@@ -30,7 +35,6 @@ impl SystemInner {
     pub(crate) fn long_os_version() -> Result<String, Error> {
         if Self::is_windows_eleven() {
             return match get_reg_string_value(
-                HKEY_LOCAL_MACHINE,
                 r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
                 "ProductName",
             ) {
@@ -39,7 +43,6 @@ impl SystemInner {
             };
         }
         match get_reg_string_value(
-            HKEY_LOCAL_MACHINE,
             r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
             "ProductName",
         ) {
@@ -49,12 +52,11 @@ impl SystemInner {
     }
 
     pub(crate) fn host_name() -> Result<String, Error> {
-        get_dns_hostname()
+        dns_hostname().ok_or_else(|| Error::Other("failed to retrieve host name".into()))
     }
 
     pub(crate) fn kernel_version() -> Result<String, Error> {
         match get_reg_string_value(
-            HKEY_LOCAL_MACHINE,
             r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
             "CurrentBuildNumber",
         ) {
@@ -65,7 +67,6 @@ impl SystemInner {
 
     pub(crate) fn os_version() -> Result<String, Error> {
         let build_number = get_reg_string_value(
-            HKEY_LOCAL_MACHINE,
             r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
             "CurrentBuildNumber",
         )
@@ -75,7 +76,6 @@ impl SystemInner {
         } else {
             u32::from_le_bytes(
                 get_reg_value_u32(
-                    HKEY_LOCAL_MACHINE,
                     r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
                     "CurrentMajorVersionNumber",
                 )
@@ -98,28 +98,22 @@ impl SystemInner {
     }
 
     pub(crate) fn cpu_arch() -> Option<String> {
-        unsafe {
-            // https://docs.microsoft.com/fr-fr/windows/win32/api/sysinfoapi/ns-sysinfoapi-system_info
-            let mut info = SYSTEM_INFO::default();
-            GetSystemInfo(&mut info);
-            match info.Anonymous.Anonymous.wProcessorArchitecture {
-                SystemInformation::PROCESSOR_ARCHITECTURE_ALPHA => Some("alpha".to_string()),
-                SystemInformation::PROCESSOR_ARCHITECTURE_ALPHA64 => Some("alpha64".to_string()),
-                SystemInformation::PROCESSOR_ARCHITECTURE_AMD64 => Some("x86_64".to_string()),
-                SystemInformation::PROCESSOR_ARCHITECTURE_ARM => Some("arm".to_string()),
-                SystemInformation::PROCESSOR_ARCHITECTURE_ARM32_ON_WIN64 => Some("arm".to_string()),
-                SystemInformation::PROCESSOR_ARCHITECTURE_ARM64 => Some("arm64".to_string()),
-                SystemInformation::PROCESSOR_ARCHITECTURE_IA32_ON_ARM64
-                | SystemInformation::PROCESSOR_ARCHITECTURE_IA32_ON_WIN64 => {
-                    Some("ia32".to_string())
-                }
-                SystemInformation::PROCESSOR_ARCHITECTURE_IA64 => Some("ia64".to_string()),
-                SystemInformation::PROCESSOR_ARCHITECTURE_INTEL => Some("x86".to_string()),
-                SystemInformation::PROCESSOR_ARCHITECTURE_MIPS => Some("mips".to_string()),
-                SystemInformation::PROCESSOR_ARCHITECTURE_PPC => Some("powerpc".to_string()),
-                _ => None,
-            }
-        }
+        let info = system_info();
+        let arch = match info.architecture {
+            ProcessorArchitecture::Alpha => "alpha",
+            ProcessorArchitecture::Alpha64 => "alpha64",
+            ProcessorArchitecture::Amd64 => "x86_64",
+            ProcessorArchitecture::Arm => "arm",
+            ProcessorArchitecture::Arm32OnWin64 => "arm",
+            ProcessorArchitecture::Arm64 => "arm64",
+            ProcessorArchitecture::Ia32OnArm64 | ProcessorArchitecture::Ia32OnWin64 => "ia32",
+            ProcessorArchitecture::Ia64 => "ia64",
+            ProcessorArchitecture::Intel => "x86",
+            ProcessorArchitecture::Mips => "mips",
+            ProcessorArchitecture::Ppc => "powerpc",
+            ProcessorArchitecture::Other => return None,
+        };
+        Some(arch.to_string())
     }
 
     pub(crate) fn physical_core_count() -> Result<usize, Error> {

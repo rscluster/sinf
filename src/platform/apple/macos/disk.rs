@@ -1,78 +1,33 @@
-use crate::DiskKind;
-use crate::sys::{
-    disk::{get_int_value, get_str_value},
-    macos::ffi,
-    utils::{IOReleaser, MAIN_PORT},
-};
+use objc2_core_foundation::{CFDictionary, CFString};
+use objc2_io_kit::kIOServicePlane;
 
-use objc2_core_foundation::{CFDictionary, CFRetained, CFString, kCFAllocatorDefault};
-use objc2_io_kit::{
-    IOBSDNameMatching, IOIteratorNext, IOObjectConformsTo, IORegistryEntryCreateCFProperty,
-    IORegistryEntryGetParentEntry, IOServiceGetMatchingServices, io_iterator_t,
-    io_registry_entry_t, kIOServicePlane,
-};
+use crate::DiskKind;
+use crate::sys::ffi::disk::{get_int_value, get_str_value};
+use crate::sys::ffi::io_kit::{self, IoObject};
+use crate::sys::macos::ffi;
 
 fn iterate_service_tree<T, F>(bsd_name: &[u8], key: &CFString, eval: F) -> Option<T>
 where
-    F: Fn(io_registry_entry_t, &CFDictionary) -> Option<T>,
+    F: Fn(&IoObject, &CFDictionary) -> Option<T>,
 {
-    let matching = unsafe { IOBSDNameMatching(*MAIN_PORT, 0, bsd_name.as_ptr().cast()) }?;
-    let matching = CFRetained::<CFDictionary>::from(&matching);
+    let iterator = io_kit::bsd_name_matching(bsd_name)?;
 
-    let mut service_iterator: io_iterator_t = 0;
-
-    if unsafe { IOServiceGetMatchingServices(*MAIN_PORT, Some(matching), &mut service_iterator) }
-        != libc::KERN_SUCCESS
-    {
-        return None;
-    }
-
-    // `IOServiceGetMatchingServices` can return success with a null iterator on some macOS setups.
-    let service_iterator = match IOReleaser::new(service_iterator) {
-        Some(iterator) => iterator,
-        None => {
-            sinf_debug!("IOServiceGetMatchingServices succeeded but returned a null iterator");
-            return None;
-        }
-    };
-
-    let mut parent_entry: io_registry_entry_t = 0;
-
-    while let Some(mut current_service_entry) =
-        IOReleaser::new(IOIteratorNext(service_iterator.inner()))
-    {
+    for mut current_service_entry in iterator {
         // Note: This loop is required in a non-obvious way.
         loop {
-            if unsafe {
-                IORegistryEntryGetParentEntry(
-                    current_service_entry.inner(),
-                    kIOServicePlane.as_ptr().cast_mut().cast(),
-                    &mut parent_entry,
-                )
-            } != libc::KERN_SUCCESS
-            {
+            let Some(parent) = current_service_entry.parent(kIOServicePlane) else {
                 break;
-            }
+            };
+            current_service_entry = parent;
 
-            current_service_entry = match IOReleaser::new(parent_entry) {
-                Some(service) => service,
-                // There are no more parents left.
-                None => break,
+            let Some(properties) = current_service_entry.property(key) else {
+                continue;
+            };
+            let Ok(properties) = properties.downcast::<CFDictionary>() else {
+                continue;
             };
 
-            let properties_result = unsafe {
-                IORegistryEntryCreateCFProperty(
-                    current_service_entry.inner(),
-                    Some(key),
-                    kCFAllocatorDefault,
-                    0,
-                )
-            };
-
-            if let Some(properties) = properties_result
-                && let Ok(properties) = properties.downcast::<CFDictionary>()
-                && let Some(result) = eval(parent_entry, &properties)
-            {
+            if let Some(result) = eval(&current_service_entry, &properties) {
                 return Some(result);
             }
         }
@@ -86,22 +41,18 @@ pub(crate) fn get_disk_type(bsd_name: &[u8]) -> Option<DiskKind> {
         CFString::from_static_str(ffi::kIOPropertyProtocolCharacteristicsKey);
     if let Some(disk_type) =
         iterate_service_tree(bsd_name, &characteristics_string, |_, properties| {
-            let physical_interconnect_type = unsafe {
-                get_str_value(
-                    properties,
-                    Some(&CFString::from_static_str(
-                        ffi::kIOPropertyPhysicalInterconnectTypeKey,
-                    )),
-                )
-            }?;
-            let physical_interconnect_location = unsafe {
-                get_str_value(
-                    properties,
-                    Some(&CFString::from_static_str(
-                        ffi::kIOPropertyPhysicalInterconnectLocationKey,
-                    )),
-                )
-            }?;
+            let physical_interconnect_type = get_str_value(
+                properties,
+                Some(&CFString::from_static_str(
+                    ffi::kIOPropertyPhysicalInterconnectTypeKey,
+                )),
+            )?;
+            let physical_interconnect_location = get_str_value(
+                properties,
+                Some(&CFString::from_static_str(
+                    ffi::kIOPropertyPhysicalInterconnectLocationKey,
+                )),
+            )?;
 
             if physical_interconnect_type.as_str()
                 == ffi::kIOPropertyPhysicalInterconnectTypeVirtual
@@ -123,12 +74,10 @@ pub(crate) fn get_disk_type(bsd_name: &[u8]) -> Option<DiskKind> {
         CFString::from_static_str(ffi::kIOPropertyDeviceCharacteristicsKey);
 
     iterate_service_tree(bsd_name, &characteristics_string, |_, properties| {
-        let medium = unsafe {
-            get_str_value(
-                properties,
-                Some(&CFString::from_static_str(ffi::kIOPropertyMediumTypeKey)),
-            )
-        }?;
+        let medium = get_str_value(
+            properties,
+            Some(&CFString::from_static_str(ffi::kIOPropertyMediumTypeKey)),
+        )?;
 
         match medium.as_str() {
             _ if medium == ffi::kIOPropertyMediumTypeSolidStateKey => Some(DiskKind::SSD),
@@ -143,26 +92,23 @@ pub(crate) fn get_disk_io(bsd_name: &[u8]) -> Option<(u64, u64)> {
     let stat_string = CFString::from_static_str(ffi::kIOBlockStorageDriverStatisticsKey);
 
     iterate_service_tree(bsd_name, &stat_string, |parent_entry, properties| {
-        if !unsafe { IOObjectConformsTo(parent_entry, c"IOBlockStorageDriver".as_ptr() as *mut _) }
-        {
+        if !parent_entry.conforms_to(c"IOBlockStorageDriver") {
             return None;
         }
 
-        unsafe {
-            let read_bytes = super::disk::get_int_value(
-                properties,
-                Some(&CFString::from_static_str(
-                    ffi::kIOBlockStorageDriverStatisticsBytesReadKey,
-                )),
-            )?;
-            let written_bytes = super::disk::get_int_value(
-                properties,
-                Some(&CFString::from_static_str(
-                    ffi::kIOBlockStorageDriverStatisticsBytesWrittenKey,
-                )),
-            )?;
+        let read_bytes = get_int_value(
+            properties,
+            Some(&CFString::from_static_str(
+                ffi::kIOBlockStorageDriverStatisticsBytesReadKey,
+            )),
+        )?;
+        let written_bytes = get_int_value(
+            properties,
+            Some(&CFString::from_static_str(
+                ffi::kIOBlockStorageDriverStatisticsBytesWrittenKey,
+            )),
+        )?;
 
-            Some((read_bytes, written_bytes))
-        }
+        Some((read_bytes, written_bytes))
     })
 }

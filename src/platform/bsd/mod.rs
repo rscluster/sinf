@@ -1,4 +1,5 @@
-pub(crate) mod sysctl;
+#[cfg(feature = "system")]
+pub(crate) mod ffi;
 
 cfg_select! {
     feature = "component" => {
@@ -25,10 +26,10 @@ cfg_select! {
 #[cfg(any())]
 mod component;
 #[cfg(any())]
+mod ffi;
+#[cfg(any())]
 mod gpu;
 #[cfg(any())]
 mod network;
-#[cfg(any())]
-mod sysctl;
 #[cfg(any())]
 mod system_common;

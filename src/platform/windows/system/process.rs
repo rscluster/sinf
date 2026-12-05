@@ -1,7 +1,7 @@
 use super::*;
+use crate::sys::ffi::process::process_entries;
 
 impl SystemInner {
-    #[allow(clippy::cast_ptr_alignment)]
     pub(crate) fn refresh_processes_specifics(
         &mut self,
         processes_to_update: ProcessesToUpdate<'_>,
@@ -39,37 +39,13 @@ impl SystemInner {
             0
         };
 
-        // Use CreateToolhelp32Snapshot to take a snapshot of all running processes, and convert a failure into an error.
-        let snapshot = match unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
-            Ok(handle) => handle,
-            Err(_err) => {
-                sinf_debug!(
-                    "Error capturing process snapshot: CreateToolhelp32Snapshot returned {}",
-                    _err
-                );
-                return 0;
-            }
-        };
-
-        // This owns the handle and ensures that it is closed when dropped.
-        let snapshot = unsafe { Owned::new(snapshot) };
-
-        // https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/ns-tlhelp32-processentry32w The Microsoft documentation requires the 'dwSize' field of PROCESSENTRY32W to be
-        let mut process_entry = PROCESSENTRY32W {
-            dwSize: size_of::<PROCESSENTRY32W>() as u32,
-            ..Default::default()
+        let Some(process_entries) = process_entries() else {
+            sinf_debug!("Error capturing process snapshot");
+            return 0;
         };
 
         let mut num_procs = 0; // Tracks the number of updated processes.
         let process_list = &mut self.process_list;
-
-        // Process the first entry.
-        unsafe {
-            if let Err(_error) = Process32FirstW(*snapshot, &mut process_entry) {
-                sinf_debug!("Process32FirstW has failed: {_error:?}");
-                return 0;
-            }
-        }
 
         #[cfg(feature = "gpu")]
         if (refresh_kind.gpu_usage() || refresh_kind.gpu_memory())
@@ -78,9 +54,8 @@ impl SystemInner {
             gpu_query.refresh();
         }
 
-        // Iterate over the processes in the snapshot, using Process32NextW to read each subsequent PROCESSENTRY32W.
-        loop {
-            let proc_id = Pid::from_u32(process_entry.th32ProcessID);
+        for process_entry in &process_entries {
+            let proc_id = Pid::from_u32(process_entry.pid);
 
             if filter_callback(proc_id, filter_array) {
                 // The process is already listed.
@@ -92,28 +67,28 @@ impl SystemInner {
                         nb_cpus,
                         now,
                         false,
-                        process_entry.cntThreads,
+                        process_entry.threads,
                         #[cfg(feature = "gpu")]
                         &mut self.gpu_query,
                     );
 
                     // Update the parent process.
-                    let parent = if process_entry.th32ParentProcessID == 0 {
+                    let parent = if process_entry.parent_pid == 0 {
                         None
                     } else {
-                        Some(Pid::from_u32(process_entry.th32ParentProcessID))
+                        Some(Pid::from_u32(process_entry.parent_pid))
                     };
 
                     p.parent = parent;
                 } else {
-                    // Build a new 'ProcessInner' from the Windows PROCESSENTRY32W struct.
-                    let mut p = ProcessInner::from_process_entry(&process_entry, now);
+                    // Build a new 'ProcessInner' from the Windows process entry.
+                    let mut p = ProcessInner::from_process_entry(process_entry, now);
                     p.update(
                         refresh_kind,
                         nb_cpus,
                         now,
                         false,
-                        process_entry.cntThreads,
+                        process_entry.threads,
                         #[cfg(feature = "gpu")]
                         &mut self.gpu_query,
                     );
@@ -121,11 +96,6 @@ impl SystemInner {
                 }
 
                 num_procs += 1;
-            }
-
-            // Nothing left to process.
-            if unsafe { Process32NextW(*snapshot, &mut process_entry).is_err() } {
-                break;
             }
         }
 

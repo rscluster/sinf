@@ -1,4 +1,3 @@
-mod state;
 mod table;
 
 use std::collections::HashMap;

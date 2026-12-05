@@ -1,6 +1,6 @@
+use crate::sys::ffi::process::{self, KInfoProc, WrapMap};
 use crate::{DiskUsage, Gid, Pid, Process, ProcessRefreshKind, ProcessStatus, Uid};
 
-use super::utils::{WrapMap, get_sys_value_str, get_sysctl_raw};
 use libc::RLIM_INFINITY;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -65,112 +65,37 @@ impl ProcessInner {
     }
 
     pub(crate) fn open_files(&self) -> Option<usize> {
-        let mib = &[
-            libc::CTL_KERN,
-            libc::KERN_PROC,
-            libc::KERN_PROC_FILEDESC,
-            self.pid.0 as _,
-        ];
-        let mut len = 0;
-        unsafe {
-            if get_sysctl_raw(mib, std::ptr::null_mut(), &mut len).is_none() {
-                sinf_debug!("Failed to query `open_files` info");
-                return None;
-            }
-            // Leave room for files opened between the two calls, as `kinfo_getfile` in FreeBSD's libutil (freebsd/lib/libutil/kinfo_getfile.c) does.
-            len = len * 4 / 3;
-            let Some(data) = AllocatedPtr::<()>::new(len) else {
-                sinf_debug!("Failed to allocate memory to get `open_files` info");
-                return None;
-            };
-            if get_sysctl_raw(mib, data.0, &mut len).is_none() {
-                sinf_debug!("Couldn't retrieve `open_files` data");
-                return None;
-            }
-            let mut current = data.0;
-            let end = current.byte_add(len);
-            let mut count = 0;
-            while current < end {
-                let t = current as *mut libc::kinfo_file;
-                if t.is_null() || (*t).kf_structsize <= 0 {
-                    break;
-                }
-                // The kernel also lists the current directory, the root directory, the executable, the controlling terminal and a few more (`KF_FD_TYPE_*`), each
-                if (*t).kf_fd >= 0 {
-                    count += 1;
-                }
-                current = current.byte_add((*t).kf_structsize as _);
-            }
-            Some(count)
-        }
+        let Some(descriptors) = process::open_files(self.pid) else {
+            sinf_debug!("Failed to query `open_files` info");
+            return None;
+        };
+        // The kernel also lists the current directory, the root directory, the executable, the
+        // controlling terminal and a few more (`KF_FD_TYPE_*`), each with a negative descriptor.
+        Some(descriptors.into_iter().filter(|fd| *fd >= 0).count())
     }
 
     pub(crate) fn open_files_limit(&self) -> Option<usize> {
-        let mib = &[
-            libc::CTL_KERN,
-            libc::KERN_PROC,
-            libc::KERN_PROC_RLIMIT,
-            self.pid.0 as _,
-            libc::RLIMIT_NOFILE as _,
-        ];
+        let Some(limit) = process::open_files_limit(self.pid) else {
+            sinf_debug!("Failed to retrieve `open_files_limit` info");
+            return None;
+        };
 
-        let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
-        let mut len = std::mem::size_of::<libc::rlimit>();
-
-        unsafe {
-            if get_sysctl_raw(mib, limit.as_mut_ptr() as _, &mut len).is_none() {
-                sinf_debug!("Failed to retrieve `open_files_limit` info");
-                return None;
-            }
-            if len != std::mem::size_of::<libc::rlimit>() {
-                sinf_debug!("Unexpected size for `open_files_limit` data");
-                return None;
-            }
-
-            let limit = limit.assume_init().rlim_cur;
-
-            if limit != RLIM_INFINITY {
-                Some(usize::try_from(limit).unwrap_or(usize::MAX))
-            } else {
-                crate::System::open_files_limit().ok()
-            }
-        }
-    }
-}
-
-struct AllocatedPtr<T>(*mut T);
-
-impl<T> AllocatedPtr<T> {
-    fn new(size: libc::size_t) -> Option<Self> {
-        unsafe {
-            let ptr = libc::malloc(size);
-            if ptr.is_null() {
-                None
-            } else {
-                Some(Self(ptr as _))
-            }
-        }
-    }
-}
-
-impl<T> Drop for AllocatedPtr<T> {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                libc::free(self.0 as _);
-            }
+        if limit != RLIM_INFINITY as u64 {
+            Some(usize::try_from(limit).unwrap_or(usize::MAX))
+        } else {
+            crate::System::open_files_limit().ok()
         }
     }
 }
 
 #[inline]
-fn get_accumulated_cpu_time(kproc: &libc::kinfo_proc) -> u64 {
+fn get_accumulated_cpu_time(kproc: &KInfoProc) -> u64 {
     // From the FreeBSD source at /bin/ps/print.c.
     kproc.ki_runtime / 1_000
 }
 
-pub(crate) unsafe fn get_process_data(
-    kproc: &libc::kinfo_proc,
+pub(crate) fn get_process_data(
+    kproc: &KInfoProc,
     wrap: &WrapMap,
     page_size: isize,
     fscale: f32,
@@ -210,7 +135,7 @@ pub(crate) unsafe fn get_process_data(
 
     let start_time = kproc.ki_start.tv_sec as u64;
 
-    if let Some(proc_) = unsafe { (*wrap.0.get()).get_mut(&Pid(kproc.ki_pid)) } {
+    if let Some(proc_) = wrap.get_mut().get_mut(&Pid(kproc.ki_pid)) {
         let proc_ = &mut proc_.inner;
         proc_.updated = true;
         // A `start_time` different from the stored one means this is not the same process.
@@ -284,25 +209,14 @@ pub(crate) unsafe fn get_process_data(
     }))
 }
 
-pub(crate) unsafe fn get_exe(
+pub(crate) fn get_exe(
     exe: &mut Option<PathBuf>,
     pid: crate::Pid,
     refresh_kind: ProcessRefreshKind,
 ) {
-    if refresh_kind.exe().needs_update(|| exe.is_none()) {
-        let mut buffer = [0; libc::PATH_MAX as usize + 1];
-
-        unsafe {
-            *exe = get_sys_value_str(
-                &[
-                    libc::CTL_KERN,
-                    libc::KERN_PROC,
-                    libc::KERN_PROC_PATHNAME,
-                    pid.0,
-                ],
-                &mut buffer,
-            )
-            .map(PathBuf::from);
-        }
+    if refresh_kind.exe().needs_update(|| exe.is_none())
+        && let Some(path) = process::exe(pid)
+    {
+        *exe = Some(PathBuf::from(path));
     }
 }

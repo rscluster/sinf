@@ -3,19 +3,16 @@ use crate::{
     ProcessesToUpdate,
 };
 
-use std::cell::UnsafeCell;
 use std::collections::HashMap;
-use std::ffi::CStr;
-use std::mem::MaybeUninit;
-use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
+use crate::platform::bsd::ffi::system::init_mib;
 use crate::sys::cpu::CpusWrapper;
-use crate::sys::utils::{self, c_buf_to_utf8_string, get_sys_value, get_sys_value_by_name};
+use crate::sys::ffi::process::Kvm;
+use crate::sys::ffi::system::{block_size, get_sys_value, get_sys_value_by_name, page_size};
 
 use super::ffi;
-use crate::platform::bsd::sysctl::{boot_time, init_mib};
 
 use libc::c_int;
 
@@ -35,112 +32,43 @@ pub(crate) struct SystemInner {
 }
 
 /// Provides convenient access to system information.
-#[derive(Debug)]
 pub(crate) struct SystemInfo {
     pub(crate) page_size: u64,
-    pub(crate) kd: Option<NonNull<ffi::kvm_t>>,
+    pub(crate) kd: Option<Kvm>,
     /// From the NetBSD manual: "The kernel fixed-point scale factor".
     pub(crate) fscale: f32,
     /// NetBSD exposes only the total blocks in and out per process, not the block size.
     pub(crate) block_size: u64,
 }
 
-// Required because `kd: *mut libc::kvm_t` is not thread-safe.
-unsafe impl Send for SystemInfo {}
-unsafe impl Sync for SystemInfo {}
-
 mod inner;
 
 impl SystemInfo {
     fn new() -> Self {
-        unsafe {
-            let mut errbuf = MaybeUninit::<[libc::c_char; ffi::_POSIX2_LINE_MAX]>::uninit();
-            let kd = NonNull::new(ffi::kvm_openfiles(
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                ffi::KVM_NO_FILES,
-                errbuf.as_mut_ptr() as *mut _,
-            ));
-            if kd.is_none() {
-                sinf_debug!("kvm_openfiles failed, cannot retrieve processes information");
-            }
-
-            let mut si = SystemInfo {
-                page_size: 0,
-                kd,
-                fscale: 0.,
-                block_size: 512,
-            };
-            let mut fscale: c_int = 0;
-            if !get_sys_value(&[libc::CTL_KERN, libc::KERN_FSCALE], &mut fscale) || fscale < 0 {
-                sinf_debug!("failed to get fscale, cannot retrieve CPU usage information");
-            } else {
-                si.fscale = fscale as f32;
-            }
-
-            let page_size = libc::sysconf(libc::_SC_PAGESIZE);
-            if page_size < 0 {
-                sinf_debug!("failed to get page size, cannot retrieve memory information");
-            } else {
-                si.page_size = page_size as _;
-            }
-
-            let mut block_size: libc::c_long = 0;
-            // `getbsize` is not thread-safe because it returns a `static char*`.
-            ffi::getbsize(std::ptr::null_mut(), &mut block_size);
-            if block_size > 0 {
-                si.block_size = block_size as u64;
-            }
-
-            si
+        let kd = Kvm::open();
+        if kd.is_none() {
+            sinf_debug!("kvm_openfiles failed, cannot retrieve processes information");
         }
-    }
-}
 
-impl Drop for SystemInfo {
-    fn drop(&mut self) {
-        unsafe {
-            if let Some(kd) = self.kd {
-                ffi::kvm_close(kd.as_ptr());
-            }
+        let mut si = SystemInfo {
+            page_size: page_size(),
+            kd,
+            fscale: 0.,
+            block_size: block_size().unwrap_or(512),
+        };
+        let mut fscale: c_int = 0;
+        if !get_sys_value(&[libc::CTL_KERN, libc::KERN_FSCALE], &mut fscale) || fscale < 0 {
+            sinf_debug!("failed to get fscale, cannot retrieve CPU usage information");
+        } else {
+            si.fscale = fscale as f32;
         }
-    }
-}
 
-fn get_system_info(mib: &[c_int]) -> Option<String> {
-    let mut size = 0;
-
-    unsafe {
-        // First call, used to get the size.
-        libc::sysctl(
-            mib.as_ptr(),
-            mib.len() as _,
-            std::ptr::null_mut(),
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        );
-
-        // Exit early if the size was not updated.
-        if size != 0 {
-            // Set the buffer to the correct size.
-            let mut buf: Vec<libc::c_char> = vec![0; size as _];
-
-            if libc::sysctl(
-                mib.as_ptr(),
-                mib.len() as _,
-                buf.as_mut_ptr() as _,
-                &mut size,
-                std::ptr::null_mut(),
-                0,
-            ) != -1
-            {
-                return c_buf_to_utf8_string(&buf);
-            }
+        if si.page_size == 0 {
+            sinf_debug!("failed to get page size, cannot retrieve memory information");
         }
+
+        si
     }
-    None
 }
 
 fn get_now() -> u64 {

@@ -36,24 +36,20 @@ src/
 
 Los módulos de plataforma son jerárquicos y se dividen por responsabilidad:
 
-- `apple/`: `cpu/{brand,frequency,usage,tests}`, `disk/{inner,list,new,properties}`,
-  `gpu/{info,inner,pci}`, `process/{inner,status}`, `system/{cpu,memory,process,info_methods}`,
-  `utils/{io,sysctl}`, `ffi/{objc,mach}`, `sandbox/` y
-  `macos/{component/{arm/{client,sensor},x86/{io_service,smc}}, ffi/{disk,smc,hid},
-  process/{cpu,info,list,update}}`.
-- `bsd/`: `sysctl`, `network/{data,state}`, `component` compartido, `gpu`,
-  `system_common` y los contadores compartidos de `network_data`.
-- `freebsd/disk/`, `netbsd/disk/`: `inner`, `io`, `list`, `values` (y `geom`
-  en FreeBSD).
-- `freebsd/utils/`, `netbsd/utils/`: `sysctl`, `strings` y los helpers
-  propios `kenv` o `process`.
-- `linux/`: `cpu/{wrapper,values,inner,frequency,topology}`, `motherboard/{dmi,device_tree}`,
-  `network/{data,state,sysfs,tests}`, `system/{cpu,memory,process,state,info_methods}`
-  y `utils/{fs,parse}`.
-- `windows/`: `cpu/{query,topology,vendor}`, `disk/{device,enumerate,inner,volume}`,
-  `ffi/smbios/{table,types}`, `gpu/{adapter,devices,pdh}`, `network/{data,state,table}`,
-  `process/{accessors,lifecycle,params/{cmdline,env,paths,read}}`, `system/{cpu,info,memory,process,registry}`
-  y `users/{groups}`.
+- `apple/`: lógica en `cpu/`, `disk/`, `gpu/`, `process/`, `system/`, `users.rs`;
+  bindings crudos en `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}.rs`
+  y `macos/ffi/{cpu,disk,hid,smc,system}.rs`; `sandbox/` para stubs restringidos.
+- `bsd/`: `component`, `gpu`, `network`, `system_common` compartidos, más
+  `ffi/{system,process}.rs`.
+- `freebsd/`, `netbsd/`: lógica en `disk/`, `network`, `process`, `system/`,
+  `cpu`; bindings sysctl/kvm/ioctl en `ffi/{disk,network,process,system,utils}.rs`.
+- `linux/`: lógica en `cpu/`, `disk/`, `gpu/`, `network/`, `process/`,
+  `system/`, `hardware/`; bindings crudos en `ffi/{concurrency,disk,netlink,process,smart,system,wireless}.rs`
+  y `ffi/gpu/`.
+- `windows/`: lógica en `component/`, `cpu/`, `disk/`, `gpu/`, `network/`,
+  `process/`, `system/`, `users/`; bindings Win32/COM/WMI/SMBIOS en
+  `ffi/{component,cpu,disk,gpu,handle,network,process,sid,system,user}.rs`
+  y `ffi/smbios/`.
 - `network_data/`: contadores y snapshots de interfaz compartidos por todos los backends.
 - `gpu/vendor/`: lookup y rangos en `ids/` (`below_1000`, `range_*`).
 
@@ -73,7 +69,8 @@ en `docs/snippets/`; arquitectura, estructura y API en `docs/en/` y `docs/es/`.
 | API de sistema/procesos/CPU | `src/system/` |
 | API de discos, componentes, GPU, red, usuarios, hardware | `src/{disk,component,gpu,network,user,hardware}/` |
 | IDs y tipos de uso compartidos | `src/common/` |
-| Wrappers de Linux | `src/platform/linux/ffi/{system,disk}.rs` |
+| Wrappers de Linux | `src/platform/linux/ffi/{system,disk,netlink,wireless,smart,process}.rs` |
+| Bindings GPU Linux | `src/platform/linux/ffi/gpu/` |
 | Wrappers de red Unix | `src/platform/unix/ffi/network.rs` |
 | Wrappers de red Windows | `src/platform/windows/ffi/network.rs` |
 | Bindings FFI Apple/BSD | `src/platform/<os>/ffi/` |
@@ -81,7 +78,7 @@ en `docs/snippets/`; arquitectura, estructura y API en `docs/en/` y `docs/es/`.
 | IDs de vendor PCI | `src/gpu/vendor/ids/` |
 | Tipo de error | `src/support/error.rs` |
 | Implementaciones Debug | `src/support/debug/` |
-| Detalles inseguros | solo `src/platform/` |
+| Detalles inseguros | solo `src/platform/**/ffi/` |
 | Referencia de API | `docs/es/api.md` |
 | Referencia de IDs PCI | `docs/es/reference/pci-vendor-ids.md` |
 | Reglas de seguridad/FFI | `docs/es/security.md` |
@@ -126,11 +123,13 @@ feature; no referenciar tipos de otro dominio opcional salvo que estén en
 
 Los módulos públicos de dominio (`system`, `disk`, `component`, `gpu`,
 `network`, `user`, `hardware`, `common`) usan `#![forbid(unsafe_code)]`. Todo
-el acceso al SO está detrás de wrappers seguros de `platform`; los bloques
-`unsafe` quedan en `platform/<os>/ffi/` y no exponen punteros crudos,
+el acceso al SO está detrás de wrappers seguros de `platform`. Todos los
+bloques `unsafe` viven bajo `src/platform/**/ffi/` y no exponen punteros crudos,
 longitudes sin validar ni handles externos prestados. Linux usa
-`platform/linux/ffi/`; los wrappers de red compartidos están en
-`platform/unix/ffi/network.rs` y `platform/windows/ffi/network.rs`.
+`platform/linux/ffi/<dominio>.rs` para syscalls, ioctls y símbolos cargados,
+mientras la orquestación y el parseo permanecen en `platform/linux/<dominio>/`.
+Los wrappers de red compartidos están en `platform/unix/ffi/network.rs` y
+`platform/windows/ffi/network.rs`.
 
 Las primitivas compartidas (handles RAII, buffers comprobados, conversión de
 strings) viven en los módulos de plataforma; cada wrapper devuelve su tipo

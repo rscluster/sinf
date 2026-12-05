@@ -1,4 +1,6 @@
-use std::ffi::{CStr, c_char};
+#[cfg(target_os = "android")]
+use std::ffi::CStr;
+use std::ffi::c_char;
 use std::mem::MaybeUninit;
 
 pub(crate) struct Uname {
@@ -67,10 +69,12 @@ pub(crate) fn uname() -> Option<Uname> {
 }
 
 fn c_array_to_string(value: &[c_char]) -> Option<String> {
-    let bytes: &[u8] =
-        unsafe { std::slice::from_raw_parts(value.as_ptr() as *const u8, value.len()) };
-    let cstr = CStr::from_bytes_until_nul(bytes).ok()?;
-    cstr.to_str().ok().map(str::to_owned)
+    let bytes = value
+        .iter()
+        .take_while(|value| **value != 0)
+        .map(|value| *value as u8)
+        .collect::<Vec<_>>();
+    String::from_utf8(bytes).ok()
 }
 
 #[allow(clippy::unnecessary_cast)]

@@ -20,28 +20,24 @@ pub(crate) struct CpusWrapper {
 
 impl CpusWrapper {
     pub(crate) fn new() -> Self {
-        unsafe {
-            let nb_cpus = super::utils::get_nb_cpus();
-            Self {
-                global_cpu_usage: 0.,
-                cpus: Vec::with_capacity(nb_cpus),
-                got_cpu_frequency: false,
-                global_cp_times: VecSwitcher::new(vec![0; ffi::CPUSTATES]),
-                cp_times: std::iter::repeat_with(|| VecSwitcher::new(vec![0; ffi::CPUSTATES]))
-                    .take(nb_cpus)
-                    .collect(),
-                nb_cpus,
-            }
+        let nb_cpus = super::utils::get_nb_cpus();
+        Self {
+            global_cpu_usage: 0.,
+            cpus: Vec::with_capacity(nb_cpus),
+            got_cpu_frequency: false,
+            global_cp_times: VecSwitcher::new(vec![0; ffi::CPUSTATES]),
+            cp_times: std::iter::repeat_with(|| VecSwitcher::new(vec![0; ffi::CPUSTATES]))
+                .take(nb_cpus)
+                .collect(),
+            nb_cpus,
         }
     }
 
     pub(crate) fn refresh(&mut self, refresh_kind: CpuRefreshKind) {
         if self.cpus.is_empty() {
             // Retrieve the CPU vendor ID here.
-            let vendor_id = unsafe {
-                get_sys_value_str(&[libc::CTL_HW, ffi::HW_MODEL])
-                    .unwrap_or_else(|| "<unknown>".to_owned())
-            };
+            let vendor_id = get_sys_value_str(&[libc::CTL_HW, ffi::HW_MODEL])
+                .unwrap_or_else(|| "<unknown>".to_owned());
             let brand = get_sys_value_str_by_name(b"machdep.cpu_brand\0")
                 .unwrap_or_else(|| "<unknown>".to_owned());
 
@@ -51,15 +47,11 @@ impl CpusWrapper {
                 });
             }
             if refresh_kind.frequency() {
-                unsafe {
-                    get_cpu_frequencies(&mut self.cpus);
-                }
+                get_cpu_frequencies(&mut self.cpus);
                 self.got_cpu_frequency = true;
             }
         } else if refresh_kind.frequency() && !self.got_cpu_frequency {
-            unsafe {
-                get_cpu_frequencies(&mut self.cpus);
-            }
+            get_cpu_frequencies(&mut self.cpus);
             self.got_cpu_frequency = true;
         }
         if refresh_kind.usage() {
@@ -75,16 +67,14 @@ impl CpusWrapper {
             .zip(self.cp_times.iter_mut())
             .enumerate()
         {
-            unsafe {
-                if !get_sys_value_array(
-                    &[ffi::CTL_KERN, libc::KERN_CP_TIME, pos as _],
-                    cp_times.get_mut(),
-                ) {
-                    sinf_debug!(
-                        "wrong CPU time computation, skipping it. Likely invalid CPU usage result"
-                    );
-                    continue;
-                }
+            if !get_sys_value_array(
+                &[ffi::CTL_KERN, libc::KERN_CP_TIME, pos as _],
+                cp_times.get_mut(),
+            ) {
+                sinf_debug!(
+                    "wrong CPU time computation, skipping it. Likely invalid CPU usage result"
+                );
+                continue;
             }
 
             cpu.inner.cpu_usage = cp_times.compute_cpu_usage();
@@ -144,30 +134,26 @@ impl CpuInner {
 }
 
 // "Newer" way to get the CPU frequency.
-unsafe fn get_cpu_frequencies_newer(cpus: &mut [Cpu]) -> bool {
+fn get_cpu_frequencies_newer(cpus: &mut [Cpu]) -> bool {
     let mut freq: c_long = 0;
 
     for (cpu_nb, cpu) in cpus.iter_mut().enumerate() {
-        unsafe {
-            if !get_sys_value_by_name(
-                format!("machdep.cpufreq.cpu{cpu_nb}.current\0").as_bytes(),
-                &mut freq,
-            ) {
-                cpu.inner.frequency = 0;
-                return false;
-            }
-            cpu.inner.frequency = freq as _;
+        if !get_sys_value_by_name(
+            format!("machdep.cpufreq.cpu{cpu_nb}.current\0").as_bytes(),
+            &mut freq,
+        ) {
+            cpu.inner.frequency = 0;
+            return false;
         }
+        cpu.inner.frequency = freq as _;
     }
     true
 }
 
-unsafe fn get_cpu_frequencies(cpus: &mut [Cpu]) {
-    unsafe {
-        if get_cpu_frequencies_newer(cpus) {
-            // Frequencies retrieved; nothing more to do.
-            return;
-        }
+fn get_cpu_frequencies(cpus: &mut [Cpu]) {
+    if get_cpu_frequencies_newer(cpus) {
+        // Frequencies retrieved; nothing more to do.
+        return;
     }
     // Fall back to legacy `sysctl` calls.
     const FREQ_SYSCTLS: &[(&[u8], u64)] = &[
@@ -182,15 +168,13 @@ unsafe fn get_cpu_frequencies(cpus: &mut [Cpu]) {
 
     let mut freq: c_long = 0;
     for (freq_sysctl, scale) in FREQ_SYSCTLS {
-        unsafe {
-            if get_sys_value_by_name(freq_sysctl, &mut freq) {
-                // Scale to MHz.
-                let freq = freq as u64 / *scale;
-                for cpu in cpus {
-                    cpu.inner.frequency = freq;
-                }
-                return;
+        if get_sys_value_by_name(freq_sysctl, &mut freq) {
+            // Scale to MHz.
+            let freq = freq as u64 / *scale;
+            for cpu in cpus {
+                cpu.inner.frequency = freq;
             }
+            return;
         }
     }
     sinf_debug!("failed to retrieve CPUs frequency");

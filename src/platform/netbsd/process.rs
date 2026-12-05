@@ -1,13 +1,12 @@
 use crate::platform::unix::utils::realpath;
+use crate::sys::ffi::process::{self, KInfoProc, Kvm, WrapMap};
 use crate::{DiskUsage, Gid, Pid, Process, ProcessRefreshKind, ProcessStatus, Uid};
 
 use super::ffi;
-use super::utils::{WrapMap, c_buf_to_os_string, from_cstr_array, get_sys_value_osstr};
-use crate::platform::netbsd::utils::get_sys_value_by_name;
+use super::utils::{c_buf_to_os_string, get_sys_value_by_name};
 use std::ffi::OsString;
 use std::fs::read_dir;
 use std::path::{Path, PathBuf};
-use std::ptr::NonNull;
 
 pub(crate) struct ProcessInner {
     pub(crate) name: OsString,
@@ -66,12 +65,10 @@ impl ProcessInner {
     pub(crate) fn open_files_limit(&self) -> Option<usize> {
         let mut limit: libc::rlim_t = 0;
 
-        if unsafe {
-            get_sys_value_by_name(
-                format!("proc.{}.rlimit.descriptors.soft", self.pid.0).as_bytes(),
-                &mut limit,
-            )
-        } {
+        if get_sys_value_by_name(
+            format!("proc.{}.rlimit.descriptors.soft", self.pid.0).as_bytes(),
+            &mut limit,
+        ) {
             Some(limit as usize)
         } else {
             None
@@ -80,40 +77,26 @@ impl ProcessInner {
 }
 
 #[inline]
-fn get_accumulated_cpu_time(kproc: &libc::kinfo_proc2) -> u64 {
+fn get_accumulated_cpu_time(kproc: &KInfoProc) -> u64 {
     // `p_rtime_*` is timeval-style seconds and microseconds; this returns milliseconds.
     kproc.p_rtime_sec as u64 * 1_000 + kproc.p_rtime_usec as u64 / 1_000
 }
 
-fn get_active_status(kd: NonNull<ffi::kvm_t>, kproc: &libc::kinfo_proc2) -> Option<ProcessStatus> {
-    let mut nlwps = 0;
-    unsafe {
-        let klwps = ffi::kvm_getlwps(
-            kd.as_ptr(),
-            kproc.p_pid as libc::c_int,
-            kproc.p_paddr as libc::c_ulong,
-            std::mem::size_of::<libc::kinfo_lwp>(),
-            &mut nlwps,
-        );
-        if klwps.is_null() || nlwps < 1 {
-            return None;
-        }
-        let klwps: &[libc::kinfo_lwp] = std::slice::from_raw_parts(klwps, nlwps as _);
-        for entry in klwps {
-            match entry.l_stat {
-                ffi::LSONPROC => return Some(ProcessStatus::Run),
-                ffi::LSRUN => return Some(ProcessStatus::Suspended),
-                ffi::LSSLEEP => return Some(ProcessStatus::Sleep),
-                ffi::LSSTOP => return Some(ProcessStatus::Stop),
-                _ => {}
-            }
+fn get_active_status(kd: &Kvm, kproc: &libc::kinfo_proc2) -> Option<ProcessStatus> {
+    for state in kd.lwp_states(kproc)? {
+        match state {
+            ffi::LSONPROC => return Some(ProcessStatus::Run),
+            ffi::LSRUN => return Some(ProcessStatus::Suspended),
+            ffi::LSSLEEP => return Some(ProcessStatus::Sleep),
+            ffi::LSSTOP => return Some(ProcessStatus::Stop),
+            _ => {}
         }
     }
     None
 }
 
 fn update_proc_info(
-    kproc: &libc::kinfo_proc2,
+    kproc: &KInfoProc,
     system_info: &super::system::SystemInfo,
     now: u64,
     refresh_kind: ProcessRefreshKind,
@@ -122,15 +105,11 @@ fn update_proc_info(
     proc_.run_time = now.saturating_sub(proc_.start_time);
 
     if refresh_kind.cwd().needs_update(|| proc_.cwd.is_none()) {
-        unsafe {
-            proc_.cwd = get_path(proc_.pid, ffi::KERN_PROC_CWD);
-        }
+        proc_.cwd = process::process_path(proc_.pid, ffi::KERN_PROC_CWD).map(PathBuf::from);
     }
 
     if refresh_kind.exe().needs_update(|| proc_.exe.is_none()) {
-        unsafe {
-            proc_.exe = get_path(proc_.pid, ffi::KERN_PROC_PATHNAME);
-        }
+        proc_.exe = process::process_path(proc_.pid, ffi::KERN_PROC_PATHNAME).map(PathBuf::from);
     }
 
     if refresh_kind.disk_usage() {
@@ -146,8 +125,8 @@ fn update_proc_info(
 
     let cmd_needs_update = refresh_kind.cmd().needs_update(|| proc_.cmd.is_empty());
     if proc_.name.is_empty() || cmd_needs_update {
-        let cmd = match system_info.kd {
-            Some(kd) => unsafe { from_cstr_array(ffi::kvm_getargv2(kd.as_ptr(), kproc, 0) as _) },
+        let cmd = match system_info.kd.as_ref() {
+            Some(kd) => kd.argv(kproc),
             None => Vec::new(),
         };
 
@@ -180,13 +159,12 @@ fn update_proc_info(
         None
     };
 
-    if let Some(kd) = system_info.kd {
+    if let Some(kd) = system_info.kd.as_ref() {
         if refresh_kind
             .environ()
             .needs_update(|| proc_.environ.is_empty())
         {
-            proc_.environ =
-                unsafe { from_cstr_array(ffi::kvm_getenvv2(kd.as_ptr(), kproc, 0) as _) };
+            proc_.environ = kd.environ(kproc);
         }
 
         proc_.status = match kproc.p_realstat {
@@ -202,7 +180,7 @@ fn update_proc_info(
 
     if refresh_kind.memory() {
         proc_.virtual_memory = kproc.p_vm_vsize as _;
-        proc_.memory = (kproc.p_vm_rssize as u64).saturating_mul(system_info.page_size as _);
+        proc_.memory = (kproc.p_vm_rssize as u64).saturating_mul(system_info.page_size);
     }
 
     if refresh_kind.root().needs_update(|| proc_.root.is_none()) {
@@ -212,8 +190,8 @@ fn update_proc_info(
     proc_.updated = true;
 }
 
-pub(crate) unsafe fn get_process_data(
-    kproc: &libc::kinfo_proc2,
+pub(crate) fn get_process_data(
+    kproc: &KInfoProc,
     wrap: &WrapMap,
     now: u64,
     refresh_kind: ProcessRefreshKind,
@@ -228,7 +206,7 @@ pub(crate) unsafe fn get_process_data(
 
     let start_time = kproc.p_ustart_sec as u64;
 
-    if let Some(proc_) = unsafe { (*wrap.0.get()).get_mut(&Pid(kproc.p_pid)) } {
+    if let Some(proc_) = wrap.get_mut().get_mut(&Pid(kproc.p_pid)) {
         let proc_ = &mut proc_.inner;
         proc_.updated = true;
         // A `start_time` different from the stored one means this is not the same process.
@@ -273,16 +251,4 @@ pub(crate) unsafe fn get_process_data(
     update_proc_info(kproc, system_info, now, refresh_kind, &mut inner);
 
     Ok(Some(Process { inner }))
-}
-
-pub(crate) unsafe fn get_path(pid: crate::Pid, kind: libc::c_int) -> Option<PathBuf> {
-    let mut buffer = [0; libc::MAXPATHLEN as usize + 1];
-
-    unsafe {
-        get_sys_value_osstr(
-            &[libc::CTL_KERN, libc::KERN_PROC_ARGS, pid.0, kind],
-            &mut buffer,
-        )
-        .map(PathBuf::from)
-    }
 }

@@ -1,7 +1,5 @@
-mod device;
 mod enumerate;
 mod inner;
-mod volume;
 
 use std::ffi::OsString;
 
@@ -66,9 +64,7 @@ impl DisksInner {
         remove_not_listed_disks: bool,
         refreshes: DiskRefreshKind,
     ) {
-        unsafe {
-            get_list(&mut self.disks, remove_not_listed_disks, refreshes);
-        }
+        get_list(&mut self.disks, remove_not_listed_disks, refreshes);
     }
 
     pub(crate) fn list(&self) -> &[Disk] {

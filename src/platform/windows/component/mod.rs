@@ -1,8 +1,6 @@
 use crate::{Component, Error};
 
-mod connection;
-
-use self::connection::Connection;
+use crate::sys::ffi::component::Connection;
 
 pub(crate) struct ComponentInner {
     temperature: f32,

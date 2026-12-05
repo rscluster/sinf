@@ -1,36 +1,8 @@
-use std::fs::File;
-use std::os::fd::AsRawFd;
 use std::path::Path;
 
+use crate::sys::ffi::smart;
+
 use super::SmartData;
-
-const NVME_IOCTL_ADMIN_CMD: libc::c_ulong = 0xC048_4E41;
-const ADMIN_GET_LOG_PAGE: u8 = 0x02;
-const SMART_LOG_PAGE: u32 = 0x02;
-
-#[repr(C)]
-struct NvmePassthruCmd {
-    opcode: u8,
-    flags: u8,
-    rsvd1: u16,
-    nsid: u32,
-    cdw2: u32,
-    cdw3: u32,
-    metadata: u64,
-    addr: u64,
-    metadata_len: u32,
-    data_len: u32,
-    cdw10: u32,
-    cdw11: u32,
-    cdw12: u32,
-    cdw13: u32,
-    cdw14: u32,
-    cdw15: u32,
-    timeout_ms: u32,
-    result: u32,
-}
-
-const _: () = assert!(std::mem::size_of::<NvmePassthruCmd>() == 72);
 
 fn u128_le(data: &[u8]) -> Option<u128> {
     Some(u128::from_le_bytes(data.try_into().ok()?))
@@ -44,25 +16,6 @@ fn controller_device(device: &str) -> Option<String> {
         .ok()?;
     let name = path.file_name()?.to_str()?;
     Some(format!("/dev/{name}"))
-}
-
-fn read_log(path: &str) -> Option<[u8; 512]> {
-    let file = File::open(path).ok()?;
-    let mut data = [0u8; 512];
-    let mut command: NvmePassthruCmd = unsafe { std::mem::zeroed() };
-    command.opcode = ADMIN_GET_LOG_PAGE;
-    command.nsid = u32::MAX;
-    command.addr = data.as_mut_ptr() as u64;
-    command.data_len = data.len() as u32;
-    command.cdw10 = (SMART_LOG_PAGE) | ((data.len() as u32 / 4 - 1) << 16);
-    let result = unsafe {
-        libc::ioctl(
-            file.as_raw_fd(),
-            NVME_IOCTL_ADMIN_CMD,
-            &mut command as *mut NvmePassthruCmd,
-        )
-    };
-    (result >= 0).then_some(data)
 }
 
 fn parse(data: &[u8; 512]) -> SmartData {
@@ -86,7 +39,7 @@ pub(super) fn read(device: &str) -> Option<SmartData> {
     let controller = controller_device(device);
     let namespace = format!("/dev/{device}");
     for path in controller.into_iter().chain(std::iter::once(namespace)) {
-        if let Some(data) = read_log(&path) {
+        if let Some(data) = smart::nvme_smart_log(Path::new(&path)) {
             return Some(parse(&data));
         }
     }
