@@ -2,17 +2,16 @@
 
 use std::collections::HashSet;
 use std::ffi::c_void;
-use std::mem::size_of;
 use std::path::PathBuf;
 use std::ptr::null_mut;
 
-use windows::Wdk::Foundation::{NtQueryObject, OBJECT_INFORMATION_CLASS};
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS};
 use windows::Win32::Foundation::{
     DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, STATUS_INFO_LENGTH_MISMATCH, STATUS_SUCCESS,
-    UNICODE_STRING,
 };
-use windows::Win32::Storage::FileSystem::{FILE_NAME_NORMALIZED, GetFinalPathNameByHandleW};
+use windows::Win32::Storage::FileSystem::{
+    FILE_NAME_NORMALIZED, FILE_TYPE_DISK, GetFileType, GetFinalPathNameByHandleW,
+};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE};
 
 use crate::Pid;
@@ -20,7 +19,6 @@ use crate::Pid;
 use super::HandleWrapper;
 
 const SYSTEM_EXTENDED_HANDLE_INFORMATION: i32 = 64;
-const OBJECT_TYPE_INFORMATION: OBJECT_INFORMATION_CLASS = OBJECT_INFORMATION_CLASS(2);
 
 #[repr(C)]
 struct SystemHandleTableEntryInfoEx {
@@ -55,29 +53,15 @@ pub(crate) fn open_files(pid: Pid) -> Option<Vec<PathBuf>> {
         .filter(|entry| entry.unique_process_id == pid.0)
         .collect::<Vec<_>>();
 
-    // The File object type index depends on the loaded kernel components, so
-    // resolve it by object type name instead of hardcoding an index.
-    let mut file_types = HashSet::new();
-    for entry in &process_entries {
-        if file_types.contains(&entry.object_type_index) {
-            continue;
-        }
-        if let Some(duplicate) = duplicate_handle(source.raw(), current, entry.handle_value)
-            && is_file_object(duplicate.raw())
-        {
-            file_types.insert(entry.object_type_index);
-        }
-    }
-
     let mut paths = Vec::new();
     let mut seen = HashSet::new();
     for entry in process_entries {
-        if !file_types.contains(&entry.object_type_index) {
-            continue;
-        }
         let Some(duplicate) = duplicate_handle(source.raw(), current, entry.handle_value) else {
             continue;
         };
+        if unsafe { GetFileType(duplicate.raw()) } != FILE_TYPE_DISK {
+            continue;
+        }
         if let Some(path) = final_path(duplicate.raw())
             && seen.insert(path.clone())
         {
@@ -102,31 +86,6 @@ fn duplicate_handle(source: HANDLE, current: HANDLE, handle_value: usize) -> Opt
     }
     .ok()?;
     HandleWrapper::new(duplicate)
-}
-
-fn is_file_object(handle: HANDLE) -> bool {
-    let mut buffer = vec![0u8; 1024];
-    let mut length = 0u32;
-    let status = unsafe {
-        NtQueryObject(
-            Some(handle),
-            OBJECT_TYPE_INFORMATION,
-            Some(buffer.as_mut_ptr().cast()),
-            buffer.len() as u32,
-            Some(&mut length),
-        )
-    };
-    if status != STATUS_SUCCESS || (length as usize) < size_of::<UNICODE_STRING>() {
-        return false;
-    }
-    let name = unsafe { std::ptr::read_unaligned(buffer.as_ptr() as *const UNICODE_STRING) };
-    if name.Buffer.is_null() || name.Length == 0 {
-        return false;
-    }
-    let len = name.Length as usize / 2;
-    let name = unsafe { std::slice::from_raw_parts(name.Buffer.0, len) };
-    let name = String::from_utf16_lossy(name);
-    name.eq_ignore_ascii_case("File")
 }
 
 fn query_handles() -> Option<Vec<u64>> {
