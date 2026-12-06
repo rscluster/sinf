@@ -35,6 +35,7 @@ impl std::fmt::Display for SMBIOSUuid {
     }
 }
 
+#[cfg(feature = "hardware")]
 #[repr(C, packed)]
 pub(crate) struct SMBIOSBiosInformation {
     pub(crate) _type: u8,
@@ -47,8 +48,10 @@ pub(crate) struct SMBIOSBiosInformation {
 }
 
 // Safety: `SMBIOSBiosInformation` is `#[repr(C, packed)]` and holds only plain data fields.
+#[cfg(feature = "hardware")]
 unsafe impl SMBIOSType for SMBIOSBiosInformation {}
 
+#[cfg(feature = "hardware")]
 #[repr(C, packed)]
 pub(crate) struct SMBIOSSystemEnclosure {
     pub(crate) _type: u8,
@@ -62,6 +65,7 @@ pub(crate) struct SMBIOSSystemEnclosure {
 }
 
 // Safety: `SMBIOSSystemEnclosure` is `#[repr(C, packed)]` and holds only plain data fields.
+#[cfg(feature = "hardware")]
 unsafe impl SMBIOSType for SMBIOSSystemEnclosure {}
 
 #[cfg(feature = "system")]

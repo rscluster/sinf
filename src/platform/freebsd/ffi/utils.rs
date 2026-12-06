@@ -37,7 +37,7 @@ pub(crate) fn c_buf_to_os_string(buf: &[libc::c_char]) -> std::ffi::OsString {
 
 #[cfg(feature = "system")]
 pub(crate) fn from_cstr_array(ptr: *const *const libc::c_char) -> Vec<std::ffi::OsString> {
-    use std::ffi::{CStr, OsStr, OsString};
+    use std::ffi::{CStr, OsStr};
     use std::os::unix::ffi::OsStrExt;
 
     if ptr.is_null() {

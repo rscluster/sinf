@@ -3,6 +3,7 @@ use crate::sys::ffi::process::{KInfoProc, Kvm, WrapMap};
 use crate::sys::ffi::system::{
     difftime, get_sys_value_str, get_system_info, load_average, now_secs,
 };
+use crate::sys::process::get_exe;
 use crate::sys::utils::c_buf_to_os_string;
 use std::path::Path;
 

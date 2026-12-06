@@ -248,7 +248,7 @@ impl SystemInfo {
             }
         }
 
-        let mut procstat = self.procstat.take().expect("procstat was opened above");
+        let procstat = self.procstat.take().expect("procstat was opened above");
         let files = procstat.files(kproc);
         self.procstat = Some(procstat);
 

@@ -1,7 +1,7 @@
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 const IFNAMSIZ: usize = 16;
-const SIOCGIWESSID: libc::c_ulong = 0x8B1B;
+const SIOCGIWESSID: libc::Ioctl = 0x8B1B;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

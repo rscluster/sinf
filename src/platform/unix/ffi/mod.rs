@@ -9,5 +9,5 @@ pub(crate) mod network;
 #[cfg(feature = "user")]
 pub(crate) mod groups;
 
-#[cfg(feature = "user")]
+#[cfg(all(feature = "user", not(target_os = "ios")))]
 pub(crate) mod users;

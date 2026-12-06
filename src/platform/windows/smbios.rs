@@ -30,6 +30,7 @@ pub(crate) fn parse_smbios<T: SMBIOSType>(table: &[u8], number: u8) -> Option<(T
     Some((info, strings))
 }
 
+#[cfg(feature = "hardware")]
 pub(crate) fn parse_smbios_all(table: &[u8], number: u8) -> Vec<(&[u8], Vec<&str>)> {
     let mut entries = Vec::new();
     let mut offset = 0;
