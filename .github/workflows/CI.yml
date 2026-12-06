@@ -200,6 +200,7 @@ jobs:
     needs: [check]
     name: Test ${{ matrix.os }} (rust ${{matrix.toolchain}})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
