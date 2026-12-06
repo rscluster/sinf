@@ -269,7 +269,7 @@ pub(crate) fn thread_ids(pid: Pid) -> Option<Vec<Pid>> {
 
     let size = std::mem::size_of::<libc::kinfo_proc>();
     let count = length / size;
-    let mut data = Vec::with_capacity(count);
+    let mut data: Vec<MaybeUninit<libc::kinfo_proc>> = Vec::with_capacity(count);
     data.resize_with(count, MaybeUninit::uninit);
     let mut length = count * size;
     super::system::get_sysctl_raw(&mib, data.as_mut_ptr() as _, &mut length)?;

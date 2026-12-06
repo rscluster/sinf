@@ -29,6 +29,7 @@ where
 }
 
 #[cfg(feature = "multithread")]
+#[allow(dead_code)]
 pub(crate) fn join<A, B, FA, FB>(first: FA, second: FB) -> (A, B)
 where
     A: Send,
@@ -40,6 +41,7 @@ where
 }
 
 #[cfg(not(feature = "multithread"))]
+#[allow(dead_code)]
 pub(crate) fn join<A, B, FA, FB>(first: FA, second: FB) -> (A, B)
 where
     FA: FnOnce() -> A,
