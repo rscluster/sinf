@@ -10,7 +10,7 @@ cfg_select! {
 #[cfg(all(not(feature = "apple-sandbox"), feature = "system"))]
 mod cpu;
 #[cfg(all(not(feature = "apple-sandbox"), feature = "system"))]
-pub(crate) use self::cpu::*;
+pub(crate) use self::cpu::pmgr_voltage_states;
 
 #[cfg(all(
     not(feature = "apple-sandbox"),
@@ -23,7 +23,7 @@ mod smc;
     feature = "component",
     any(target_arch = "x86", target_arch = "x86_64"),
 ))]
-pub(crate) use self::smc::*;
+pub(crate) use self::smc::{SmcConnection, SmcKey};
 
 #[cfg(all(
     feature = "component",
@@ -36,9 +36,9 @@ mod hid;
     not(feature = "apple-sandbox"),
     target_arch = "aarch64",
 ))]
-pub(crate) use self::hid::*;
+pub(crate) use self::hid::{HidServiceClient, HidTemperatureClient};
 
 #[cfg(all(feature = "system", not(feature = "apple-sandbox")))]
 mod system;
 #[cfg(all(feature = "system", not(feature = "apple-sandbox")))]
-pub(crate) use self::system::*;
+pub(crate) use self::system::{io_platform_property, platform_serial_number, platform_uuid};

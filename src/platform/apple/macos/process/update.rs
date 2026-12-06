@@ -1,13 +1,12 @@
 use crate::sys::ffi::process as ffi;
 use crate::sys::process::ThreadStatus;
-use crate::sys::system::Wrap;
 use crate::{Gid, Pid, Process, ProcessRefreshKind, ProcessStatus, Uid};
 
 use super::ProcessInner;
 use super::cpu::compute_cpu_usage;
 use super::info::{
-    check_if_pid_is_alive, get_bsd_info, get_cwd_root, get_exe_and_name_backup, get_parent,
-    get_process_infos, get_task_info,
+    get_bsd_info, get_cwd_root, get_exe_and_name_backup, get_parent, get_process_infos,
+    get_task_info,
 };
 
 fn create_new_process(
@@ -73,95 +72,96 @@ fn create_new_process(
     Ok(Some(Process { inner: p }))
 }
 
-pub(crate) fn update_process(
-    wrap: &Wrap,
+pub(crate) fn create_process(
     pid: Pid,
+    now: u64,
+    refresh_kind: ProcessRefreshKind,
+    timebase_to_ms: f64,
+) -> Option<Process> {
+    create_new_process(pid, now, refresh_kind, get_bsd_info(pid), timebase_to_ms)
+        .ok()
+        .flatten()
+}
+
+pub(crate) fn update_existing_process(
+    process: &mut Process,
     time_interval: Option<f64>,
     now: u64,
     refresh_kind: ProcessRefreshKind,
-    check_if_alive: bool,
     timebase_to_ms: f64,
-) -> Result<Option<Process>, ()> {
-    let process_list = wrap.get();
+) -> Option<Process> {
+    let pid = process.pid();
+    let p = &mut process.inner;
 
-    if let Some(p) = process_list.get_mut(&pid) {
-        let p = &mut p.inner;
+    let mut extra_checked = false;
 
-        let mut extra_checked = false;
-
-        if let Some(info) = get_bsd_info(pid) {
-            if info.pbi_start_tvsec != p.start_time {
-                // Do not remove it, just replace it.
-                p.updated = true;
-                // Ensure the name and exe path are updated.
-                p.name.clear();
-                p.exe = None;
-                // The owner of this PID changed.
-                return create_new_process(pid, now, refresh_kind, Some(info), timebase_to_ms);
-            }
-            let parent = get_parent(&info);
-            // Update the parent if it changed.
-            if p.parent != parent {
-                p.parent = parent;
-            }
-        } else {
-            // Odd that this information is unavailable.
-            if !get_exe_and_name_backup(p, refresh_kind, true) {
-                // It is not actually alive, so un-update it so it will be removed.
-                p.updated = false;
-                return Ok(None);
-            }
-            extra_checked = true;
+    if let Some(info) = get_bsd_info(pid) {
+        if info.pbi_start_tvsec != p.start_time {
+            // Do not remove it, just replace it.
+            p.updated = true;
+            // Ensure the name and exe path are updated.
+            p.name.clear();
+            p.exe = None;
+            // The owner of this PID changed.
+            return create_new_process(pid, now, refresh_kind, Some(info), timebase_to_ms)
+                .ok()
+                .flatten();
         }
-
-        if !get_process_infos(p, refresh_kind) && !extra_checked {
-            get_exe_and_name_backup(p, refresh_kind, false);
+        let parent = get_parent(&info);
+        // Update the parent if it changed.
+        if p.parent != parent {
+            p.parent = parent;
         }
-        get_cwd_root(p, refresh_kind);
-
-        if refresh_kind.disk_usage() {
-            update_proc_disk_activity(p);
-        }
-
-        let (user_time, system_time, thread_status) =
-            if let Some(thread_info) = ffi::thread_info(pid.0) {
-                (
-                    thread_info.pth_user_time,
-                    thread_info.pth_system_time,
-                    Some(ThreadStatus::from(thread_info.pth_run_state)),
-                )
-            } else {
-                // This very likely means the process is dead.
-                if check_if_pid_is_alive(pid, check_if_alive) {
-                    (0, 0, Some(ThreadStatus::Running))
-                } else {
-                    return Err(());
-                }
-            };
-        p.status = thread_status;
-        p.run_time = now.saturating_sub(p.start_time);
-
-        if refresh_kind.cpu() || refresh_kind.memory() {
-            let task_info = get_task_info(pid);
-
-            if refresh_kind.cpu() {
-                compute_cpu_usage(p, task_info, system_time, user_time, time_interval);
-                p.accumulated_cpu_time = (task_info
-                    .pti_total_user
-                    .saturating_add(task_info.pti_total_system)
-                    as f64
-                    * timebase_to_ms) as u64;
-            }
-            if refresh_kind.memory() {
-                p.memory = task_info.pti_resident_size;
-                p.virtual_memory = task_info.pti_virtual_size;
-            }
-        }
-        p.updated = true;
-        Ok(None)
     } else {
-        create_new_process(pid, now, refresh_kind, get_bsd_info(pid), timebase_to_ms)
+        // Odd that this information is unavailable.
+        if !get_exe_and_name_backup(p, refresh_kind, true) {
+            // It is not actually alive, so un-update it so it will be removed.
+            p.updated = false;
+            return None;
+        }
+        extra_checked = true;
     }
+
+    if !get_process_infos(p, refresh_kind) && !extra_checked {
+        get_exe_and_name_backup(p, refresh_kind, false);
+    }
+    get_cwd_root(p, refresh_kind);
+
+    if refresh_kind.disk_usage() {
+        update_proc_disk_activity(p);
+    }
+
+    let (user_time, system_time, thread_status) =
+        if let Some(thread_info) = ffi::thread_info(pid.0) {
+            (
+                thread_info.pth_user_time,
+                thread_info.pth_system_time,
+                Some(ThreadStatus::from(thread_info.pth_run_state)),
+            )
+        } else {
+            (0, 0, Some(ThreadStatus::Running))
+        };
+    p.status = thread_status;
+    p.run_time = now.saturating_sub(p.start_time);
+
+    if refresh_kind.cpu() || refresh_kind.memory() {
+        let task_info = get_task_info(pid);
+
+        if refresh_kind.cpu() {
+            compute_cpu_usage(p, task_info, system_time, user_time, time_interval);
+            p.accumulated_cpu_time = (task_info
+                .pti_total_user
+                .saturating_add(task_info.pti_total_system)
+                as f64
+                * timebase_to_ms) as u64;
+        }
+        if refresh_kind.memory() {
+            p.memory = task_info.pti_resident_size;
+            p.virtual_memory = task_info.pti_virtual_size;
+        }
+    }
+    p.updated = true;
+    None
 }
 
 fn update_proc_disk_activity(p: &mut ProcessInner) {

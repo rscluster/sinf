@@ -56,4 +56,4 @@ mod list;
 mod update;
 
 pub(crate) use self::list::get_proc_list;
-pub(crate) use self::update::update_process;
+pub(crate) use self::update::{create_process, update_existing_process};

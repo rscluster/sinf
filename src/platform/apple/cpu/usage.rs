@@ -65,7 +65,7 @@ fn get_in_use(cpu_info: &CpuData, cpu_index: usize) -> i64 {
 }
 
 #[inline]
-fn get_idle(cpu_info: &CpuData, cpu_index: usize) -> i32 {
+fn get_idle(cpu_info: &CpuData, cpu_index: usize) -> u32 {
     cpu_info.state(cpu_index, libc::CPU_STATE_IDLE)
 }
 
@@ -79,18 +79,20 @@ pub(crate) fn compute_usage_of_cpu(cpu: &Cpu, cpu_info: &CpuData, cpu_index: usi
         )
     } else {
         let new_in_use = get_in_use(cpu_info, cpu_index);
-        let old_in_use = get_in_use(old_cpu_info, cpu_index);
+        let old_in_use = get_in_use(old_cpu_info.as_ref(), cpu_index);
         let new_idle = get_idle(cpu_info, cpu_index);
-        let old_idle = get_idle(old_cpu_info, cpu_index);
+        let old_idle = get_idle(old_cpu_info.as_ref(), cpu_index);
 
         (
             new_in_use.saturating_sub(old_in_use),
             new_idle.saturating_sub(old_idle),
         )
     };
-    let total = in_use.saturating_add(idle as _);
-    let usage = (in_use as f32 / total as f32) * 100.;
-    if usage.is_nan() { 0. } else { usage }
+    let total = in_use.saturating_add(i64::from(idle));
+    if total == 0 {
+        return 0.;
+    }
+    (in_use as f32 / total as f32) * 100.
 }
 
 pub(crate) fn update_cpu_usage<F: FnOnce(Arc<CpuData>) -> (f32, usize)>(
@@ -101,7 +103,11 @@ pub(crate) fn update_cpu_usage<F: FnOnce(Arc<CpuData>) -> (f32, usize)>(
     if let Some(cpu_data) = CpuData::fetch(port) {
         let cpu_data = Arc::new(cpu_data);
         let (total_percentage, len) = f(cpu_data);
-        global_cpu.set_cpu_usage(total_percentage / len as f32);
+        if len == 0 {
+            global_cpu.set_cpu_usage(0.);
+        } else {
+            global_cpu.set_cpu_usage(total_percentage / len as f32);
+        }
     } else {
         global_cpu.set_cpu_usage(0.);
     }

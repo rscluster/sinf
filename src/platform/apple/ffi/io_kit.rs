@@ -136,8 +136,8 @@ pub(crate) fn matching_services(class_name: &CStr) -> Option<ServiceIterator> {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn bsd_name_matching(bsd_name: &[u8]) -> Option<ServiceIterator> {
-    let matching = unsafe { IOBSDNameMatching(main_port(), 0, bsd_name.as_ptr().cast()) }?;
+pub(crate) fn bsd_name_matching(bsd_name: &CStr) -> Option<ServiceIterator> {
+    let matching = unsafe { IOBSDNameMatching(main_port(), 0, bsd_name.as_ptr()) }?;
     let matching = CFRetained::<CFDictionary>::from(&matching);
     services_from_matching(matching)
 }
@@ -149,5 +149,5 @@ pub(crate) fn matching_service(class_name: &CStr) -> Option<IoObject> {
 }
 
 pub(crate) fn registry_root() -> Option<IoObject> {
-    IoObject::new(unsafe { IORegistryGetRootEntry(main_port()) })
+    IoObject::new(IORegistryGetRootEntry(main_port()))
 }

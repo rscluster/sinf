@@ -6,7 +6,7 @@
 |---|---|---|
 | API pública | `src/system/`, `src/disk/`, `src/component/`, `src/gpu/`, `src/network/`, `src/user/`, `src/hardware/` | Módulos de dominio tras feature flags. Cada uno expone sus tipos (`sinf::system::System`, `sinf::disk::Disks`, `sinf::hardware::Hardware`, ...). |
 | Tipos compartidos | `src/common/` | Tipos usados por más de un dominio (`DiskUsage`, `Uid`, `Gid`). |
-| Backends de plataforma | `src/platform/` | Implementación y despacho por SO (`linux`, `freebsd`, `netbsd`, `windows`). |
+| Backends de plataforma | `src/platform/` | Implementación y despacho por SO (`linux`/Android, `apple` para macOS/iOS, `freebsd`, `netbsd`, `windows`). |
 | Soporte compartido | `src/platform/unix/`, `src/platform/apple/`, `src/platform/bsd/` | Código compartido entre backends (helpers libc, usuarios/grupos, internals Apple, helpers sysctl BSD). |
 | Soporte | `src/support/` (`macros`, `error`, `debug`, `utils`, `serde`, `impl_get_set`) | Utilidades transversales. |
 
@@ -55,12 +55,15 @@ Los backends grandes están divididos por responsabilidad:
 - `linux/hardware/`: `dmi`, `pci`, `usb`, `battery`, `sensor`, `display`, `storage`.
 - `linux/component/`: `helpers` (parseo hwmon), `tests`.
 - `linux/disk/`: `helpers` (parseo de dispositivo/montaje), `stats` (/proc/diskstats), `tests`.
-- `apple/`: `cpu/{brand,frequency,usage}`, `disk/{inner,list,new,properties}`,
+- `apple/`: `cpu/{brand,frequency,usage}`, `disk/{inner,list,new}`,
   `gpu/{info,inner,pci}`, `process/{inner,status}`,
-  `system/{cpu,memory,process,info_methods}`, `utils/{io,sysctl}`,
-  `ffi/{objc,mach}` y `sandbox/` para stubs restringidos.
+  `system/{cpu,memory,process,info_methods}`,
+  `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}` y
+  `sandbox/` para stubs restringidos. Las claves de volúmenes y los
+  diccionarios de propiedades se exponen con `VolumeKey`/`VolumeProperties`
+  en `ffi/disk.rs`.
 - `apple/macos/`: `component/{arm/{client,sensor},x86/{io_service,smc}}`,
-  `ffi/{disk,smc,hid}`, `process/{cpu,info,list,update}`.
+  `ffi/{cpu,disk,hid,smc,system}`, `process/{cpu,info,list,update}`.
 - `bsd/`: `sysctl`, `network/{data,state}`, `component` compartido, `gpu`,
   `system_common` y el núcleo compartido `network_data`.
 - `freebsd/disk/`, `netbsd/disk/`: `inner`, `io`, `list`, `values`
@@ -92,6 +95,21 @@ Cada backend implementa el mismo conjunto de dominios:
 - `users`, `groups`
 - `motherboard`, `product`
 - `hardware` (backend Linux; stub en otras plataformas)
+
+### Backend Apple/macOS
+
+- Las claves de volúmenes de disco y los diccionarios CoreFoundation quedan
+  encapsulados por `VolumeKey`/`VolumeProperties` en
+  `platform/apple/ffi/disk.rs`; los módulos `disk/` solo ven valores Rust.
+- `VolumeUrl` posee el `CFURL` retenido dentro de la capa FFI. Las claves IOKit
+  de disco y las propiedades de IOPlatform viven en
+  `platform/apple/macos/ffi/` y `platform/apple/ffi/io_kit.rs`.
+- Con `multithread`, el refresco de procesos actualiza las entradas existentes
+  mediante referencias `&mut Process` disjuntas recogidas del mapa y crea los
+  procesos nuevos sin tocar el mapa. Ningún worker recibe un `&mut HashMap`
+  compartido. `apple-sandbox` mantiene el refresco de procesos secuencial.
+- Se eliminó `platform/apple/ffi/concurrency.rs`. Linux conserva su propio
+  helper `platform/linux/ffi/concurrency.rs` pendiente de un rediseño separado.
 
 ## Features
 

@@ -1,4 +1,4 @@
-use crate::sys::macos::ffi::hid::HidServiceClient;
+use crate::sys::macos::ffi::HidServiceClient;
 
 pub(crate) struct ComponentInner {
     id: Option<String>,

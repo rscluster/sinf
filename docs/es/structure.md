@@ -36,9 +36,12 @@ src/
 
 Los módulos de plataforma son jerárquicos y se dividen por responsabilidad:
 
-- `apple/`: lógica en `cpu/`, `disk/`, `gpu/`, `process/`, `system/`, `users.rs`;
-  bindings crudos en `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}.rs`
-  y `macos/ffi/{cpu,disk,hid,smc,system}.rs`; `sandbox/` para stubs restringidos.
+- `apple/`: lógica en `cpu/`, `disk/{inner,list,new}`, `gpu/`, `process/`,
+  `system/`, `users.rs`; bindings crudos en
+  `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}.rs` y
+  `macos/ffi/{cpu,disk,hid,smc,system}.rs`; `sandbox/` para stubs restringidos.
+  Los accesores de claves/propiedades de volúmenes viven en `ffi/disk.rs`
+  (`VolumeKey`/`VolumeProperties`).
 - `bsd/`: `component`, `gpu`, `network`, `system_common` compartidos, más
   `ffi/{system,process}.rs`.
 - `freebsd/`, `netbsd/`: lógica en `disk/`, `network`, `process`, `system/`,
@@ -80,6 +83,11 @@ en `docs/snippets/`; arquitectura, estructura y API en `docs/en/` y `docs/es/`.
 | Inventario hardware Windows | `src/platform/windows/hardware/` |
 | Helper paralelo Windows | `src/platform/windows/parallel.rs` |
 | Bindings FFI Apple/BSD | `src/platform/<os>/ffi/` |
+| FFI de volúmenes Apple | `src/platform/apple/ffi/disk.rs` |
+| FFI de procesos Apple | `src/platform/apple/ffi/process.rs` |
+| FFI de plataforma macOS | `src/platform/apple/macos/ffi/` |
+| Refresco paralelo de procesos macOS | `src/platform/apple/system/process.rs` |
+| Helper paralelo Linux (rediseño pendiente) | `src/platform/linux/ffi/concurrency.rs` |
 | Parseo SMBIOS Windows | `src/platform/windows/ffi/smbios/` |
 | IDs de vendor PCI | `src/gpu/vendor/ids/` |
 | Tipo de error | `src/support/error.rs` |
@@ -140,6 +148,12 @@ Los wrappers de red compartidos están en `platform/unix/ffi/network.rs` y
 Las primitivas compartidas (handles RAII, buffers comprobados, conversión de
 strings) viven en los módulos de plataforma; cada wrapper devuelve su tipo
 concreto en vez de un único tipo de respuesta genérico.
+
+En Apple, los módulos de dominio nunca importan tipos de CoreFoundation ni
+IOKit: los metadatos de volúmenes se exponen con `VolumeProperties`/`VolumeUrl`,
+y `macos/ffi/` solo re-exporta valores Rust. El refresco de procesos con
+`multithread` paraleliza entradas `&mut Process` disjuntas en vez de compartir
+un mapa mutable; `apple-sandbox` lo mantiene secuencial.
 
 ## Política de dependencias
 

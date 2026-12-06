@@ -1,10 +1,4 @@
 #[cfg(all(
-    any(feature = "disk", feature = "system", feature = "user"),
-    any(target_os = "macos", target_os = "ios"),
-))]
-pub(crate) use crate::platform::unix::ffi::utils::cstr_to_rust_with_size;
-
-#[cfg(all(
     feature = "system",
     not(any(
         target_os = "ios",

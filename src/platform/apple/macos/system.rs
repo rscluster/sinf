@@ -33,7 +33,6 @@ impl SystemTimeInfo {
 
         let nano_per_seconds = 1_000_000_000.;
         let timebase_to_ns = numer as f64 / denom as f64;
-        sinf_debug!("");
         Some(Self {
             timebase_to_ns,
             // Convert from nanoseconds (10^-9) to milliseconds (10^3).
@@ -97,7 +96,7 @@ mod test {
             return;
         }
 
-        let port = crate::sys::ffi::mach::mach_host_self();
+        let port = crate::sys::ffi::mach_host_self();
         let mut info = SystemTimeInfo::new(port).unwrap();
         info.get_time_interval(port);
 

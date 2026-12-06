@@ -1,16 +1,10 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use objc2_core_foundation::{
-    kCFURLVolumeAvailableCapacityForImportantUsageKey, kCFURLVolumeAvailableCapacityKey,
-    kCFURLVolumeTotalCapacityKey,
-};
-
-use crate::sys::ffi::disk::{build_requested_properties, get_disk_properties, get_int_value};
+use crate::sys::ffi::disk::VolumeProperties;
 use crate::{DiskKind, DiskRefreshKind, DiskUsage};
 
 use super::DiskInner;
-use super::properties::get_available_volume_space;
 
 impl DiskInner {
     pub(crate) fn kind(&self) -> DiskKind {
@@ -50,24 +44,20 @@ impl DiskInner {
     }
 
     pub(crate) fn refresh_specifics(&mut self, refresh_kind: DiskRefreshKind) -> bool {
-        self.refresh_kind(refresh_kind);
-        self.refresh_io(refresh_kind);
+        crate::sys::ffi::with_autorelease(|| {
+            self.refresh_kind(refresh_kind);
+            self.refresh_io(refresh_kind);
 
-        if refresh_kind.storage() {
-            if let Some(requested_properties) = build_requested_properties(&[
-                kCFURLVolumeTotalCapacityKey,
-                kCFURLVolumeAvailableCapacityKey,
-                kCFURLVolumeAvailableCapacityForImportantUsageKey,
-            ]) {
-                match get_disk_properties(self.url(), &requested_properties) {
+            if refresh_kind.storage() {
+                match VolumeProperties::fetch_capacities(&self.volume_url) {
                     Some(disk_props) => {
-                        match get_int_value(&disk_props, kCFURLVolumeTotalCapacityKey) {
+                        match disk_props.total_capacity() {
                             Some(total_space) => self.total_space = total_space,
                             None => {
                                 sinf_debug!("Failed to get disk total space");
                             }
                         }
-                        match get_available_volume_space(&disk_props) {
+                        match disk_props.available_capacity() {
                             Some(available_space) => self.available_space = available_space,
                             None => {
                                 sinf_debug!("Failed to get disk available space");
@@ -78,10 +68,8 @@ impl DiskInner {
                         sinf_debug!("Failed to get disk properties");
                     }
                 }
-            } else {
-                sinf_debug!("failed to create volume key list, skipping refresh");
             }
-        }
+        });
 
         true
     }
@@ -108,7 +96,7 @@ impl DiskInner {
                 match self
                     .bsd_name
                     .as_ref()
-                    .and_then(|name| crate::sys::inner::disk::get_disk_type(name))
+                    .and_then(|name| crate::sys::inner::disk::get_disk_type(name.as_c_str()))
                 {
                     Some(type_) => self.type_ = type_,
                     None => {
@@ -129,7 +117,7 @@ impl DiskInner {
             match self
                 .bsd_name
                 .as_ref()
-                .and_then(|name| crate::sys::inner::disk::get_disk_io(name))
+                .and_then(|name| crate::sys::inner::disk::get_disk_io(name.as_c_str()))
             {
                 Some((read_bytes, written_bytes)) => {
                     self.old_read_bytes = self.read_bytes;

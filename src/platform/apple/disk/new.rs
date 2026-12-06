@@ -1,31 +1,28 @@
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
 
-use objc2_core_foundation::{
-    CFDictionary, kCFURLVolumeIsEjectableKey, kCFURLVolumeIsInternalKey,
-    kCFURLVolumeIsRemovableKey, kCFURLVolumeNameKey, kCFURLVolumeTotalCapacityKey,
-};
-
-use crate::sys::ffi::disk::{self, DiskStat, VolumeUrl};
+use crate::sys::ffi::disk::{DiskStat, VolumeProperties, VolumeUrl};
 use crate::{Disk, DiskKind, DiskRefreshKind};
 
 use super::DiskInner;
-use super::properties::get_available_volume_space;
+
+fn is_removable(disk_props: &VolumeProperties) -> bool {
+    let ejectable = disk_props.is_ejectable().unwrap_or(false);
+    let removable = disk_props.is_removable().unwrap_or(false);
+    ejectable || removable || !disk_props.is_internal().unwrap_or_default()
+}
 
 pub(super) fn new_disk(
     disk: Option<&mut Disk>,
-    mount_point: PathBuf,
-    volume_url: VolumeUrl,
     c_disk: DiskStat,
-    disk_props: &CFDictionary,
+    volume_url: VolumeUrl,
+    disk_props: &VolumeProperties,
     refresh_kind: DiskRefreshKind,
-    uuid: OsString,
 ) -> Option<Disk> {
     let (total_space, available_space) = if refresh_kind.storage() {
         (
-            disk::get_int_value(disk_props, kCFURLVolumeTotalCapacityKey),
-            get_available_volume_space(disk_props),
+            disk_props.total_capacity(),
+            disk_props.available_capacity(),
         )
     } else {
         (None, None)
@@ -34,6 +31,17 @@ pub(super) fn new_disk(
     // Update the existing disk here to avoid another call to get `storage` info.
     if let Some(disk) = disk {
         let disk = &mut disk.inner;
+        if let Some(name) = disk_props.name() {
+            disk.name = OsString::from(name);
+        }
+        disk.file_system = c_disk.file_system;
+        #[cfg(target_os = "macos")]
+        {
+            disk.bsd_name = c_disk.bsd_name;
+        }
+        disk.is_read_only = c_disk.is_read_only;
+        disk.is_removable = is_removable(disk_props);
+        disk.volume_url = volume_url;
         if let Some(total_space) = total_space {
             disk.total_space = total_space;
         }
@@ -48,8 +56,10 @@ pub(super) fn new_disk(
 
     // Note: Because these properties were requested from the system, these property retrievals are not expected to fail.
 
-    let name = disk::get_str_value(disk_props, kCFURLVolumeNameKey).map(OsString::from)?;
+    let name = disk_props.name().map(OsString::from)?;
 
+    let mount_point = c_disk.mount_point;
+    let uuid = mount_point.as_os_str().to_os_string();
     let file_system = c_disk.file_system;
 
     #[cfg(target_os = "macos")]
@@ -57,19 +67,7 @@ pub(super) fn new_disk(
 
     // IOKit is available only on the most recent (16+) iOS and iPadOS versions.
 
-    let ejectable = disk::get_bool_value(disk_props, kCFURLVolumeIsEjectableKey).unwrap_or(false);
-
-    let removable = disk::get_bool_value(disk_props, kCFURLVolumeIsRemovableKey).unwrap_or(false);
-
-    let is_removable = if ejectable || removable {
-        true
-    } else {
-        // If neither `ejectable` nor `removable` returns `true`, fall back to checking whether the disk is attached to the internal system.
-        let internal =
-            disk::get_bool_value(disk_props, kCFURLVolumeIsInternalKey).unwrap_or_default();
-
-        !internal
-    };
+    let is_removable = is_removable(disk_props);
 
     let device_id = std::fs::metadata(mount_point.as_path())
         .ok()
