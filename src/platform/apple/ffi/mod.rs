@@ -52,6 +52,7 @@ pub(crate) mod users;
         any(target_arch = "x86", target_arch = "x86_64")
     )
 ))]
+#[cfg(feature = "system")]
 pub(crate) use self::mach::mach_host_self;
 #[cfg(feature = "disk")]
 pub(crate) use self::objc::with_autorelease;

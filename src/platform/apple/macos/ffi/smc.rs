@@ -111,7 +111,8 @@ pub(crate) struct SmcKey {
 
 impl SmcKey {
     pub(crate) fn new(connection: Arc<SmcConnection>, key: &[i8]) -> Option<Self> {
-        let (input_structure, val) = get_key_size(connection.0, key).ok()?;
+        // SAFETY: `connection` owns a live SMC connection and `key` is a valid SMC key.
+        let (input_structure, val) = unsafe { get_key_size(connection.0, key) }.ok()?;
         Some(Self {
             connection,
             input_structure,

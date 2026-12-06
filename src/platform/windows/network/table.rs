@@ -22,6 +22,7 @@ fn snapshot(row: &InterfaceRow) -> NetworkSnapshot {
 
 /// Returns the interfaces that survive the same hardware/duplicate filter
 /// used by `Networks`.
+#[cfg(feature = "hardware")]
 pub(crate) fn hardware_interfaces() -> Vec<(OsString, windows::core::GUID)> {
     let Some(rows) = interface_rows() else {
         return Vec::new();

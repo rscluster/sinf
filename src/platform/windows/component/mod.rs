@@ -74,6 +74,7 @@ impl ComponentInner {
     }
 }
 
+#[cfg(any(feature = "system", feature = "hardware"))]
 pub(crate) fn current_temperature() -> Option<f32> {
     let mut connection = Connection::new()
         .and_then(|connection| connection.create_instance())

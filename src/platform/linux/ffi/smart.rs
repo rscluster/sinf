@@ -2,14 +2,15 @@ use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
-const NVME_IOCTL_ADMIN_CMD: libc::c_ulong = 0xC048_4E41;
+// `libc::Ioctl` is `c_ulong` on glibc but `c_int` on musl and Android.
+const NVME_IOCTL_ADMIN_CMD: libc::Ioctl = 0xC048_4E41_u32 as libc::Ioctl;
 const ADMIN_GET_LOG_PAGE: u8 = 0x02;
 const SMART_LOG_PAGE: u32 = 0x02;
 
-const SG_IO: libc::c_ulong = 0x2285;
+const SG_IO: libc::Ioctl = 0x2285;
 const SG_DXFER_FROM_DEV: i32 = -3;
 const SG_INFO_CHECK: u32 = 0x1;
-const HDIO_DRIVE_CMD: libc::c_ulong = 0x031f;
+const HDIO_DRIVE_CMD: libc::Ioctl = 0x031f;
 
 const ATA_SMART_READ_DATA: [u8; 12] = [
     0xa1, 0x08, 0x0e, 0xd0, 0x01, 0x00, 0x4f, 0xc2, 0x00, 0xb0, 0x00, 0x00,

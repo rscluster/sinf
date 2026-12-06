@@ -10,14 +10,14 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{
-    DISK_PERFORMANCE, DRIVE_LAYOUT_INFORMATION_EX, GET_LENGTH_INFORMATION,
-    GPT_BASIC_DATA_ATTRIBUTE_READ_ONLY, IOCTL_DISK_GET_DRIVE_LAYOUT_EX, IOCTL_DISK_GET_LENGTH_INFO,
-    IOCTL_DISK_PERFORMANCE, IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_PREDICT_FAILURE,
-    IOCTL_STORAGE_QUERY_PROPERTY, NVMeDataTypeLogPage, PARTITION_STYLE_GPT, PropertyStandardQuery,
-    ProtocolTypeNvme, STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_MANAGEMENT_STATUS,
-    STORAGE_DEVICE_NUMBER, STORAGE_DISK_HEALTH_STATUS, STORAGE_PREDICT_FAILURE,
-    STORAGE_PROPERTY_QUERY, STORAGE_PROTOCOL_DATA_DESCRIPTOR, STORAGE_PROTOCOL_SPECIFIC_DATA,
-    StorageDeviceManagementStatus, StorageDeviceProperty, StorageDeviceProtocolSpecificProperty,
+    DISK_PERFORMANCE, DRIVE_LAYOUT_INFORMATION_EX, GPT_BASIC_DATA_ATTRIBUTE_READ_ONLY,
+    IOCTL_DISK_GET_DRIVE_LAYOUT_EX, IOCTL_DISK_PERFORMANCE, IOCTL_STORAGE_GET_DEVICE_NUMBER,
+    IOCTL_STORAGE_PREDICT_FAILURE, IOCTL_STORAGE_QUERY_PROPERTY, NVMeDataTypeLogPage,
+    PARTITION_STYLE_GPT, PropertyStandardQuery, ProtocolTypeNvme, STORAGE_DEVICE_DESCRIPTOR,
+    STORAGE_DEVICE_MANAGEMENT_STATUS, STORAGE_DEVICE_NUMBER, STORAGE_DISK_HEALTH_STATUS,
+    STORAGE_PREDICT_FAILURE, STORAGE_PROPERTY_QUERY, STORAGE_PROTOCOL_DATA_DESCRIPTOR,
+    STORAGE_PROTOCOL_SPECIFIC_DATA, StorageDeviceManagementStatus, StorageDeviceProperty,
+    StorageDeviceProtocolSpecificProperty,
 };
 use windows::core::PCWSTR;
 
@@ -74,7 +74,10 @@ pub(crate) fn open_physical_drive(number: u32) -> Option<HandleWrapper> {
     HandleWrapper::new(handle)
 }
 
+#[cfg(feature = "hardware")]
 pub(crate) fn physical_drive_size(handle: &HandleWrapper) -> Option<u64> {
+    use windows::Win32::System::Ioctl::{GET_LENGTH_INFORMATION, IOCTL_DISK_GET_LENGTH_INFO};
+
     let mut length = GET_LENGTH_INFORMATION::default();
     let mut returned = 0u32;
     unsafe {

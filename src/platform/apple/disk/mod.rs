@@ -2,7 +2,9 @@ mod inner;
 mod list;
 mod new;
 
-use std::ffi::{CString, OsString};
+#[cfg(target_os = "macos")]
+use std::ffi::CString;
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::sys::ffi::disk::VolumeUrl;

@@ -1,4 +1,6 @@
-use std::ffi::{CStr, CString, OsStr, OsString};
+#[cfg(target_os = "macos")]
+use std::ffi::CString;
+use std::ffi::{CStr, OsStr, OsString};
 use std::mem;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};

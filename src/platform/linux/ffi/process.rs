@@ -132,6 +132,7 @@ impl Dir {
         }
     }
 
+    #[allow(clippy::unnecessary_cast)]
     pub(crate) fn char_device_major(&self, name: &CStr) -> Option<u32> {
         let mut stat = MaybeUninit::<libc::stat>::uninit();
         // SAFETY: `stat` points to valid writable memory.
@@ -141,7 +142,7 @@ impl Dir {
         }
         // SAFETY: initialized by the successful call above.
         let stat = unsafe { stat.assume_init() };
-        if (stat.st_mode & libc::S_IFMT) == libc::S_IFCHR {
+        if (stat.st_mode as u32 & libc::S_IFMT as u32) == libc::S_IFCHR as u32 {
             Some(libc::major(stat.st_rdev as libc::dev_t) as u32)
         } else {
             None

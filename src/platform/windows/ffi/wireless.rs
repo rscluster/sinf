@@ -1,6 +1,5 @@
 //! Windows WLAN API bindings used by the network backend.
 
-use std::collections::HashSet;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr::null_mut;
@@ -20,8 +19,9 @@ pub(crate) struct WirelessRow {
     pub(crate) info: WirelessInfo,
 }
 
-pub(crate) fn wireless_interface_guids() -> HashSet<GUID> {
-    let mut guids = HashSet::new();
+#[cfg(feature = "hardware")]
+pub(crate) fn wireless_interface_guids() -> std::collections::HashSet<GUID> {
+    let mut guids = std::collections::HashSet::new();
     let mut handle = HANDLE::default();
     let mut negotiated = 0u32;
     if unsafe { WlanOpenHandle(2, None, &mut negotiated, &mut handle) } != 0 || handle.is_invalid()
