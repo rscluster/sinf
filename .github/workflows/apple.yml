@@ -23,13 +23,13 @@ jobs:
           components: clippy
       - name: Check and test macOS ARM
         run: |
-          cargo check
-          RUSTFLAGS=-Dwarnings cargo check --no-default-features
-          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features debug,serde,system,disk,component,network,user,gpu,hardware,multithread
-          RUSTFLAGS=-Dwarnings cargo check --features apple-sandbox
-          cargo clippy --features serde -- -D warnings
-          APPLE_CI=1 cargo test -- --test-threads=1
-          APPLE_CI=1 cargo test --features serde -- --test-threads=1
+          cargo check --locked
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --locked
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features debug,serde,system,disk,component,network,user,gpu,hardware,multithread --locked
+          RUSTFLAGS=-Dwarnings cargo check --features apple-sandbox --locked
+          cargo clippy --features serde --locked -- -D warnings
+          APPLE_CI=1 cargo test --locked -- --test-threads=1
+          APPLE_CI=1 cargo test --features serde --locked -- --test-threads=1
 
   ios-sim:
     name: iOS simulator
@@ -46,8 +46,8 @@ jobs:
           targets: aarch64-apple-ios-sim
       - name: Check iOS simulator
         run: |
-          cargo check --target=$TARGET
-          cargo check --target=$TARGET --features serde
-          cargo check --target=$TARGET --features apple-sandbox
-          cargo check --target=$TARGET --no-default-features
-          cargo check --target=$TARGET --no-default-features --features debug,serde,system,disk,component,network,user,gpu,hardware,multithread
+          cargo check --target=$TARGET --locked
+          cargo check --target=$TARGET --features serde --locked
+          cargo check --target=$TARGET --features apple-sandbox --locked
+          cargo check --target=$TARGET --no-default-features --locked
+          cargo check --target=$TARGET --no-default-features --features debug,serde,system,disk,component,network,user,gpu,hardware,multithread --locked

@@ -29,7 +29,7 @@ jobs:
       - name: Supply-chain and license checks
         run: cargo deny check advisories bans licenses sources
       - name: Run security tests
-        run: cargo test --features serde --test security
+        run: cargo test --locked --features serde --test security
 
   fuzz:
     runs-on: ubuntu-latest
