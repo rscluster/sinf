@@ -1,14 +1,19 @@
 # Third-party notices
 
-This project includes code derived from
-[sysinfo](https://github.com/GuillaumeGomez/sysinfo),
-Copyright (c) 2015 Guillaume Gomez, licensed under the MIT License.
-Modifications were made in 2026.
+Copyright (c) 2026 Óscar Preciado (Xscriptor)
 
-The project as a whole is distributed under GPL-3.0-or-later; the following
-notice applies to the portions derived from sysinfo.
+This project is licensed as a whole under the GNU General Public License v3.0 or
+later (GPL-3.0-or-later). All new code, architectural redesigns, and substantial
+modifications introduced in 2026 are original works copyrighted by Óscar
+Preciado - Xscriptor and distributed exclusively under GPL-3.0-or-later.
 
-## MIT License
+Certain legacy sections and underlying components of this codebase remain
+derived from [sysinfo](https://github.com/GuillaumeGomez/sysinfo),
+Copyright (c) 2015 Guillaume Gomez, originally licensed under the MIT License.
+In accordance with the terms of the MIT License, the original copyright notice
+and permission notice for those retained portions are reproduced below:
+
+## MIT License (Legacy portions from sysinfo)
 
 Copyright (c) 2015 Guillaume Gomez
 
