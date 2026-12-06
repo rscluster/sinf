@@ -4,7 +4,6 @@ use crate::{
 };
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
@@ -255,12 +254,12 @@ impl SystemInfo {
         for file in files {
             if file.flags & libc::PS_FST_UFLAG_CDIR != 0 {
                 if cwd_needs_update && let Some(path) = file.path {
-                    proc_.cwd = Some(PathBuf::from(path));
+                    proc_.cwd = Some(path);
                     done -= 1;
                 }
             } else if file.flags & libc::PS_FST_UFLAG_RDIR != 0 {
                 if root_needs_update && let Some(path) = file.path {
-                    proc_.root = Some(PathBuf::from(path));
+                    proc_.root = Some(path);
                     done -= 1;
                 }
             }

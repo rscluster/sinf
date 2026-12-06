@@ -18,6 +18,7 @@ impl<'a> WrapMap<'a> {
         Self(UnsafeCell::new(processes))
     }
 
+    #[allow(clippy::mut_from_ref)]
     pub(crate) fn get_mut(&self) -> &mut HashMap<Pid, Process> {
         // Safety: the FFI boundary guarantees that the map is only accessed from one thread at a
         // time.
@@ -260,9 +261,7 @@ pub(crate) fn thread_ids(pid: Pid) -> Option<Vec<Pid>> {
         pid.0 as c_int,
     ];
     let mut length = 0usize;
-    if super::system::get_sysctl_raw(&mib, ptr::null_mut(), &mut length).is_none() {
-        return None;
-    }
+    super::system::get_sysctl_raw(&mib, ptr::null_mut(), &mut length)?;
     if length == 0 {
         return Some(Vec::new());
     }

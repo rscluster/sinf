@@ -83,7 +83,7 @@ pub(crate) fn mount_infos() -> Option<Vec<MountInfo>> {
                 from_name: fs_info.f_mntfromname.to_vec(),
                 on_name: fs_info.f_mntonname.to_vec(),
                 fs_type: fs_info.f_fstypename.to_vec(),
-                flags: fs_info.f_flag as u64,
+                flags: fs_info.f_flag,
             })
             .collect(),
     )
