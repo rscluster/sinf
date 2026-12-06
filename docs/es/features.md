@@ -43,6 +43,10 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
   `hwmon`/`thermal` del host; los componentes pueden quedar vacíos o no
   coincidir con el host.
 - **Sandbox de Apple**: usa `apple-sandbox` para evitar APIs restringidas en builds de App Store.
+- **Multithread en Apple**: en macOS, `multithread` usa `rayon` para el refresco
+  de procesos; `apple-sandbox` lo mantiene secuencial. Los montajes de red se
+  filtran con `MNT_LOCAL` antes de cualquier consulta de propiedades
+  CoreFoundation.
 - **Raspberry Pi**: la compilación cruzada suele ser más rápida que compilar en
   el dispositivo. Ver [CONTRIBUTING.md](../../CONTRIBUTING.md#cross-compilation-raspberry-pi-example).
 - **Inventario hardware** está implementado por el backend Linux en Linux y

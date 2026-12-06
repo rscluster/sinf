@@ -1,4 +1,4 @@
-use std::ffi::c_void;
+use std::ffi::{CStr, OsStr, c_void};
 use std::mem;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -7,22 +7,33 @@ use std::ptr;
 use libc::c_int;
 
 pub(crate) fn all_pids() -> Option<Vec<libc::pid_t>> {
-    unsafe {
-        let count = libc::proc_listallpids(ptr::null_mut(), 0);
-        if count < 1 {
+    const MAX_PIDS: usize = 1 << 20;
+
+    let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
+    if count < 1 {
+        return None;
+    }
+
+    let mut capacity = count as usize;
+    loop {
+        let size = capacity.checked_mul(mem::size_of::<libc::pid_t>())?;
+        let size = c_int::try_from(size).ok()?;
+        let mut pids = vec![0 as libc::pid_t; capacity];
+        let written =
+            unsafe { libc::proc_listallpids(pids.as_mut_ptr() as *mut c_void, size) };
+
+        if written < 1 {
             return None;
         }
-
-        let mut pids = vec![0 as libc::pid_t; count as usize];
-        let size = count * mem::size_of::<libc::pid_t>() as c_int;
-        let count = libc::proc_listallpids(pids.as_mut_ptr() as *mut c_void, size);
-
-        if count < 1 || count as usize >= pids.len() {
-            None
-        } else {
-            pids.truncate(count as usize);
-            Some(pids)
+        let written = written as usize;
+        if written < capacity {
+            pids.truncate(written);
+            return Some(pids);
         }
+        if capacity >= MAX_PIDS {
+            return None;
+        }
+        capacity = capacity.checked_mul(2)?;
     }
 }
 
@@ -68,7 +79,7 @@ pub(crate) fn thread_info(pid: libc::pid_t) -> Option<libc::proc_threadinfo> {
         )
     };
 
-    (result != 0).then_some(info)
+    (result as usize == mem::size_of::<libc::proc_threadinfo>()).then_some(info)
 }
 
 pub(crate) fn rusage_v2(pid: libc::pid_t) -> Option<libc::rusage_info_v2> {
@@ -95,7 +106,7 @@ pub(crate) fn vnode_path_info(pid: libc::pid_t) -> Option<libc::proc_vnodepathin
         )
     };
 
-    (result >= 1).then_some(info)
+    (result as usize == mem::size_of::<libc::proc_vnodepathinfo>()).then_some(info)
 }
 
 pub(crate) fn vnode_path(node: &libc::vnode_info_path) -> Option<PathBuf> {
@@ -103,11 +114,18 @@ pub(crate) fn vnode_path(node: &libc::vnode_info_path) -> Option<PathBuf> {
         return None;
     }
 
+    // `libc` exposes `vip_path` as `[[c_char; 32]; 32]` instead of the flat
+    // `[c_char; MAXPATHLEN]` used by `proc_vnodepathinfo`, so read the whole
+    // nested array as bytes.
+    // SAFETY: `vip_path` is a valid, NUL-terminated MAXPATHLEN buffer.
     let raw = unsafe {
-        std::slice::from_raw_parts(node.vip_path.as_ptr() as *const u8, node.vip_path.len())
+        std::slice::from_raw_parts(
+            node.vip_path.as_ptr() as *const u8,
+            mem::size_of_val(&node.vip_path),
+        )
     };
-    let path = std::ffi::CStr::from_bytes_until_nul(raw).ok()?;
-    Some(PathBuf::from(std::ffi::OsStr::from_bytes(path.to_bytes())))
+    let path = CStr::from_bytes_until_nul(raw).ok()?;
+    Some(PathBuf::from(OsStr::from_bytes(path.to_bytes())))
 }
 
 pub(crate) fn pid_path(pid: libc::pid_t) -> Option<Vec<u8>> {
@@ -134,6 +152,7 @@ pub(crate) fn process_args(pid: libc::pid_t) -> Option<Vec<u8>> {
     let mut mib = [libc::CTL_KERN as c_int, libc::KERN_PROCARGS2 as c_int, pid];
     let mut arg_max = 0;
 
+    // SAFETY: `mib` is a valid sysctl MIB and each pointer refers to writable storage.
     unsafe {
         if libc::sysctl(
             mib.as_mut_ptr(),
@@ -148,11 +167,12 @@ pub(crate) fn process_args(pid: libc::pid_t) -> Option<Vec<u8>> {
         }
     }
 
-    if arg_max == 0 {
+    const MAX_ARGV_BYTES: usize = 16 * 1024 * 1024;
+    if arg_max == 0 || arg_max > MAX_ARGV_BYTES {
         return None;
     }
 
-    let mut proc_args = vec![0u8; arg_max as usize];
+    let mut proc_args = vec![0u8; arg_max];
     unsafe {
         if libc::sysctl(
             mib.as_mut_ptr(),
@@ -167,7 +187,7 @@ pub(crate) fn process_args(pid: libc::pid_t) -> Option<Vec<u8>> {
         }
     }
 
-    proc_args.truncate(arg_max as usize);
+    proc_args.truncate(arg_max);
     Some(proc_args)
 }
 
@@ -230,16 +250,27 @@ pub(crate) fn kill(pid: libc::pid_t, signal: libc::c_int) -> bool {
     unsafe { libc::kill(pid, signal) == 0 }
 }
 
-pub(crate) fn last_errno() -> Option<i32> {
-    let errno = unsafe { crate::platform::unix::libc_errno() };
-    if errno.is_null() {
-        None
-    } else {
-        Some(unsafe { *errno })
-    }
-}
-
 pub(crate) fn session_id(pid: libc::pid_t) -> Option<libc::pid_t> {
     let session_id = unsafe { libc::getsid(pid) };
     (session_id >= 0).then_some(session_id)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_pids_contains_current_process() {
+        let pids = all_pids().expect("process list");
+        let pid = std::process::id() as libc::pid_t;
+        assert!(pids.contains(&pid));
+    }
+
+    #[test]
+    fn current_process_cwd_is_readable() {
+        let pid = std::process::id() as libc::pid_t;
+        let info = vnode_path_info(pid).expect("vnode path info");
+        let cwd = vnode_path(&info.pvi_cdir);
+        assert_eq!(cwd.as_deref(), std::env::current_dir().ok().as_deref());
+    }
 }

@@ -22,6 +22,12 @@ Relevant risks:
 ## Hardening applied
 
 - Public domain modules use `#![forbid(unsafe_code)]`; OS access is behind safe platform wrappers.
+- Apple disk FFI resolves CoreFoundation keys inside `ffi/` only, skips missing
+  keys/values, rejects NULL dictionary keys and type-checks values before
+  conversion. Device names are NUL-terminated before `IOBSDNameMatching`.
+- macOS process parsing reads the full `vip_path` buffer, caps process
+  arguments and group buffers, and refreshes processes over disjoint
+  `&mut Process` entries instead of sharing a mutable map.
 - IP network parsing rejects prefixes outside IPv4/IPv6 ranges, including
   through serde.
 - DMI tables are size-capped before parsing; EDID input is size-capped.

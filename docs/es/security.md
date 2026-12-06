@@ -22,6 +22,13 @@ Riesgos relevantes:
 ## Endurecimiento aplicado
 
 - Los módulos públicos usan `#![forbid(unsafe_code)]`; el acceso al SO está detrás de wrappers seguros de plataforma.
+- La FFI de discos de Apple resuelve las claves CoreFoundation solo dentro de
+  `ffi/`, omite claves/valores ausentes, rechaza claves NULL y comprueba el tipo
+  antes de convertir. Los nombres de dispositivo se terminan en NUL antes de
+  `IOBSDNameMatching`.
+- El parseo de procesos de macOS lee el buffer `vip_path` completo, limita los
+  argumentos de proceso y los buffers de grupos, y refresca procesos sobre
+  entradas `&mut Process` disjuntas en vez de compartir un mapa mutable.
 - El parser de redes rechaza prefijos fuera del rango IPv4/IPv6, también vía
   serde.
 - Las tablas DMI y las entradas EDID tienen límite de tamaño antes de parsear.

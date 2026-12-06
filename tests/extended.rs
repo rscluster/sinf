@@ -67,7 +67,10 @@ fn disk_details_do_not_panic() {
         let _ = disk.health();
         let _ = disk.inodes();
         let _ = disk.mount_options();
+        #[cfg(any(target_os = "linux", target_os = "android", windows))]
         assert!(disk.io().is_some());
+        #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
+        let _ = disk.io();
         let _ = disk.partitions();
     }
     let _ = disks.partitions();

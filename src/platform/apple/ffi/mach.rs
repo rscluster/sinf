@@ -1,17 +1,25 @@
 use std::mem;
 use std::ptr;
 
-// Since `libc` 0.2.190, these items are available only on macOS, even though iOS also has them.
+// `libc` exposes `mach_host_self` only on macOS, so iOS keeps a local binding.
+#[cfg(not(target_os = "macos"))]
 unsafe extern "C" {
-    static mach_task_self_: libc::mach_port_t;
     #[link_name = "mach_host_self"]
     fn mach_host_self_raw() -> libc::mach_port_t;
 }
 
+#[allow(deprecated)]
 pub(crate) fn mach_task_self() -> libc::mach_port_t {
-    unsafe { mach_task_self_ }
+    unsafe { libc::mach_task_self() }
 }
 
+#[cfg(target_os = "macos")]
+#[allow(deprecated)]
+pub(crate) fn mach_host_self() -> libc::mach_port_t {
+    unsafe { libc::mach_host_self() }
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn mach_host_self() -> libc::mach_port_t {
     unsafe { mach_host_self_raw() }
 }
@@ -34,6 +42,7 @@ pub(crate) fn timebase_info() -> Option<(u32, u32)> {
 pub(crate) struct CpuData {
     data: *mut i32,
     len: usize,
+    #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
     cpu_count: usize,
 }
 
@@ -47,6 +56,7 @@ impl CpuData {
         Self {
             data: ptr::null_mut(),
             len: 0,
+            #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
             cpu_count: 0,
         }
     }
@@ -73,18 +83,23 @@ impl CpuData {
         Some(Self {
             data,
             len: len as usize,
+            #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
             cpu_count: cpu_count as usize,
         })
     }
 
+    #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
     pub(crate) fn cpu_count(&self) -> usize {
         self.cpu_count
     }
 
-    pub(crate) fn state(&self, cpu_index: usize, state: libc::c_int) -> i32 {
+    pub(crate) fn state(&self, cpu_index: usize, state: libc::c_int) -> u32 {
         let Ok(state) = usize::try_from(state) else {
             return 0;
         };
+        if state >= libc::CPU_STATE_MAX as usize {
+            return 0;
+        }
         let Some(index) = cpu_index
             .checked_mul(libc::CPU_STATE_MAX as usize)
             .and_then(|index| index.checked_add(state))
@@ -94,7 +109,7 @@ impl CpuData {
         if index >= self.len {
             return 0;
         }
-        unsafe { *self.data.add(index) }
+        unsafe { *self.data.add(index) as u32 }
     }
 
     pub(crate) fn same_allocation(&self, other: &Self) -> bool {
@@ -127,4 +142,17 @@ pub(crate) fn vm_statistics(port: libc::mach_port_t) -> Option<libc::vm_statisti
         )
     };
     (result == libc::KERN_SUCCESS).then_some(stat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_rejects_out_of_range_indices() {
+        let data = CpuData::empty();
+        assert_eq!(data.state(0, -1), 0);
+        assert_eq!(data.state(0, libc::CPU_STATE_MAX), 0);
+        assert_eq!(data.state(usize::MAX, 0), 0);
+    }
 }

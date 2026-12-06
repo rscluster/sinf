@@ -52,7 +52,8 @@ pub(crate) fn get_groups(groups: &mut Vec<crate::Group>) {
     }
 }
 
-// On macOS and iOS, `setgrent`, `getgrent` and `endgrent` are thread-safe.
+// On macOS and iOS, group enumeration shares process-wide libc state and is
+// serialized by the FFI wrapper.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) fn get_groups(groups: &mut Vec<Group>) {
     groups.clear();

@@ -19,20 +19,6 @@ pub(super) fn get_task_info(pid: Pid) -> libc::proc_taskinfo {
     ffi::task_info(pid.0)
 }
 
-#[inline]
-pub(super) fn check_if_pid_is_alive(pid: Pid, check_if_alive: bool) -> bool {
-    // When iterating over all PIDs returned by `proc_listallpids`, there is no point in checking whether the process is alive, because it was just returned by that function.
-    if !check_if_alive {
-        return true;
-    }
-    if ffi::kill(pid.0, 0) {
-        return true;
-    }
-    // `kill` failed, but not necessarily because the process is dead. An errno equal to ESRCH
-    // means the process is dead.
-    ffi::last_errno().is_some_and(|errno| errno != libc::ESRCH)
-}
-
 pub(super) fn get_bsd_info(pid: Pid) -> Option<libc::proc_bsdinfo> {
     ffi::bsd_info(pid.0)
 }
