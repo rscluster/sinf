@@ -3,6 +3,10 @@ $ErrorActionPreference = "Stop"
 
 Set-Location (Join-Path $PSScriptRoot "..")
 
+if (-not $env:RUSTFLAGS) {
+    $env:RUSTFLAGS = "-Dwarnings"
+}
+
 function Assert-Success {
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
