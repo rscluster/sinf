@@ -45,6 +45,9 @@ Unsupported targets are rejected at compile time with a clear error.
 - **Linux containers and WSL** may not expose the host's `hwmon`/`thermal`
   devices; component results can be empty or differ from the host.
 - **Apple sandbox**: use `apple-sandbox` to avoid restricted APIs in App Store builds.
+- **Apple multithread**: on macOS, `multithread` uses `rayon` for process
+  refresh; `apple-sandbox` keeps it sequential. Network mounts are filtered by
+  `MNT_LOCAL` before any CoreFoundation property query.
 - **Raspberry Pi**: cross-compilation is usually faster than building on the
   device. See [CONTRIBUTING.md](../../CONTRIBUTING.md#cross-compilation-raspberry-pi-example).
 - **Hardware inventory** is implemented by the Linux backend on Linux and

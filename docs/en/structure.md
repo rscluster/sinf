@@ -37,9 +37,12 @@ src/
 
 Platform modules are hierarchical and split by responsibility:
 
-- `apple/`: logic in `cpu/`, `disk/`, `gpu/`, `process/`, `system/`, `users.rs`;
-  raw bindings in `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}.rs`
-  and `macos/ffi/{cpu,disk,hid,smc,system}.rs`; `sandbox/` for restricted stubs.
+- `apple/`: logic in `cpu/`, `disk/{inner,list,new}`, `gpu/`, `process/`,
+  `system/`, `users.rs`; raw bindings in
+  `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}.rs` and
+  `macos/ffi/{cpu,disk,hid,smc,system}.rs`; `sandbox/` for restricted stubs.
+  Disk volume key/property accessors live in `ffi/disk.rs`
+  (`VolumeKey`/`VolumeProperties`).
 - `bsd/`: shared `component`, `gpu`, `network`, `system_common`, plus
   `ffi/{system,process}.rs`.
 - `freebsd/`, `netbsd/`: domain logic in `disk/`, `network`, `process`,
@@ -82,6 +85,11 @@ Platform modules are hierarchical and split by responsibility:
 | Windows hardware inventory | `src/platform/windows/hardware/` |
 | Windows parallel helper | `src/platform/windows/parallel.rs` |
 | Apple/BSD FFI bindings | `src/platform/<os>/ffi/` |
+| Apple disk volume FFI | `src/platform/apple/ffi/disk.rs` |
+| Apple process FFI | `src/platform/apple/ffi/process.rs` |
+| macOS platform FFI | `src/platform/apple/macos/ffi/` |
+| macOS parallel process refresh | `src/platform/apple/system/process.rs` |
+| Linux parallel process helper (pending redesign) | `src/platform/linux/ffi/concurrency.rs` |
 | Windows SMBIOS parsing | `src/platform/windows/ffi/smbios/` |
 | PCI vendor IDs | `src/gpu/vendor/ids/` |
 | Error type | `src/support/error.rs` |
@@ -141,6 +149,12 @@ syscalls, ioctls and loaded symbols, while orchestration and parsing stay in
 Shared primitives (RAII handles, checked buffers, string conversion) live in the
 platform modules; each wrapper returns its own concrete type instead of a
 single generic response type.
+
+On Apple, domain modules never import CoreFoundation or IOKit types: disk
+volume metadata is exposed through `VolumeProperties`/`VolumeUrl`, and
+`macos/ffi/` re-exports only plain Rust values. Process refresh under
+`multithread` parallelizes disjoint `&mut Process` entries instead of sharing
+a mutable map; `apple-sandbox` keeps it sequential.
 
 ## Dependency policy
 

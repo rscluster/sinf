@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::sys::macos::ffi::smc::{SmcConnection, SmcKey};
+use crate::sys::macos::ffi::{SmcConnection, SmcKey};
 use crate::{Component, Error};
 
 const COMPONENTS_TEMPERATURE_IDS: &[(&str, &str, &[i8])] = &[

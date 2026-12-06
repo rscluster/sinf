@@ -1,12 +1,9 @@
 mod inner;
 mod list;
 mod new;
-mod properties;
 
-use std::ffi::OsString;
+use std::ffi::{CString, OsString};
 use std::path::PathBuf;
-
-use objc2_core_foundation::CFURL;
 
 use crate::sys::ffi::disk::VolumeUrl;
 use crate::{Disk, DiskKind, DiskRefreshKind, DisksInner, Error};
@@ -18,7 +15,7 @@ pub(crate) struct DiskInner {
     pub(crate) id: Option<u64>,
     pub(crate) name: OsString,
     #[cfg(target_os = "macos")]
-    bsd_name: Option<Vec<u8>>,
+    bsd_name: Option<CString>,
     pub(crate) file_system: OsString,
     pub(crate) mount_point: PathBuf,
     volume_url: VolumeUrl,
@@ -57,12 +54,6 @@ impl Default for DiskInner {
             updated: false,
             uuid: OsString::new(),
         }
-    }
-}
-
-impl DiskInner {
-    fn url(&self) -> &CFURL {
-        self.volume_url.as_url()
     }
 }
 

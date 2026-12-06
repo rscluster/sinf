@@ -8,7 +8,6 @@ use crate::{
     ProcessesToUpdate,
 };
 
-#[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
 use std::collections::HashMap;
 use std::time::Duration;
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
@@ -78,9 +77,6 @@ pub(crate) struct SystemInner {
     clock_info: Option<crate::sys::macos::system::SystemTimeInfo>,
     cpus: CpusWrapper,
 }
-
-#[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
-pub(crate) use crate::sys::ffi::concurrency::Wrap;
 
 fn boot_time() -> Result<u64, Error> {
     ffi::system::boot_time().ok_or_else(|| Error::from("sysctl failed"))

@@ -5,7 +5,7 @@ pub(crate) fn get_cpu_frequency(_brand: &str) -> u64 {
 
 #[cfg(not(feature = "apple-sandbox"))]
 pub(crate) fn get_cpu_frequency(brand: &str) -> u64 {
-    let Some(core) = crate::sys::macos::ffi::cpu::pmgr_voltage_states() else {
+    let Some(core) = crate::sys::macos::ffi::pmgr_voltage_states() else {
         sinf_debug!("`voltage-states5-sram` property not found");
         return 0;
     };

@@ -99,6 +99,16 @@ All notable changes to this project will be documented in this file.
   and minimal conversions. Platform logic/parsing stays outside `ffi/`, and all
   public modules remain `#![forbid(unsafe_code)]`. All `unsafe` code in the
   crate is now confined to the `ffi/` directories.
+- Apple/macOS backend rewired through the FFI boundary: disk volume keys and
+  property dictionaries are encapsulated by `VolumeKey`/`VolumeProperties` in
+  `platform/apple/ffi/disk.rs`, IOKit serial/UUID lookups moved to
+  `macos/ffi/system.rs`, and `disk/properties.rs` was removed.
+- macOS `multithread` process refresh now partitions existing and new PIDs:
+  existing entries are updated in parallel through disjoint `&mut Process`
+  references collected from the map, and new processes are created without
+  touching the map. The Apple `ffi/concurrency.rs` `UnsafeCell` helper was
+  removed; Linux keeps its own helper pending a separate redesign.
+  `apple-sandbox` keeps process refresh sequential.
 
 ### Fixed
 
@@ -110,8 +120,22 @@ All notable changes to this project will be documented in this file.
   sectors, and tolerates short or malformed lines.
 - Extended collectors degrade to `None` or empty data when `/proc` or `/sys`
   entries are missing or unreadable.
-
-  - Windows process command lines now use `UNICODE_STRING.Length` instead of
+- macOS process `cwd`/`root` now parse the full 1024-byte `vip_path` buffer
+  (`libc` exposes it as `[[c_char; 32]; 32]` instead of a flat array), and
+  `all_pids` retries instead of dropping a buffer that the kernel filled
+  exactly.
+- macOS disk device names are NUL-terminated before `IOBSDNameMatching`;
+  missing CoreFoundation keys/values are skipped and dictionary lookups never
+  pass a NULL key.
+- Apple CPU tick counters are handled as unsigned values, Apple `getgrouplist`
+  follows the macOS/iOS `c_int` group-ID ABI, and user/group buffers are
+  bounded and initialized.
+- macOS network mounts are filtered with `MNT_LOCAL` before CoreFoundation
+  property queries, and individual disk refreshes run inside an autorelease
+  pool.
+- `apple-sandbox` builds restore the required `HashMap` import and gate
+  process concurrency helpers correctly.
+- Windows process command lines now use `UNICODE_STRING.Length` instead of
   reading until a NUL terminator, which corrupted the last argument.
 - Windows process refresh now drops entries whose final exit code is already
   available, avoiding stale processes returned by Toolhelp snapshots.
@@ -132,6 +156,12 @@ All notable changes to this project will be documented in this file.
 - Do not run this crate from a setuid/setgid binary or expose it through a
   long-lived privileged daemon. Keep privilege elevation explicit and scoped to
   trusted code paths.
+- Apple FFI hardening: CoreFoundation values are type-checked before
+  conversion, NULL dictionary keys are rejected, device names are
+  NUL-terminated, and process/group buffers are length-checked and capped.
+- macOS parallel process refresh no longer aliases `&mut HashMap`; workers
+  receive disjoint `&mut Process` entries, removing the previous unsound
+  `UnsafeCell` pattern.
 
 ### Documentation
 
@@ -143,6 +173,9 @@ All notable changes to this project will be documented in this file.
   behavior.
 - Updated the structural conventions in English and Spanish with the new
   per-platform `ffi/<domain>.rs` layout and the final safety boundary.
+- Documented the Apple/macOS FFI boundary, `VolumeProperties`, filtered network
+  mounts and the sound rayon process-refresh design in the English and Spanish
+  architecture, structure, features and security guides.
 
 [v0.1.1]: https://github.com/rscluster/sinf/compare/v0.1.0...v0.1.1
 

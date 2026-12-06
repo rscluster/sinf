@@ -1,3 +1,5 @@
+use std::ffi::CStr;
+
 use objc2_core_foundation::{CFDictionary, CFString};
 use objc2_io_kit::kIOServicePlane;
 
@@ -6,7 +8,7 @@ use crate::sys::ffi::disk::{get_int_value, get_str_value};
 use crate::sys::ffi::io_kit::{self, IoObject};
 use crate::sys::macos::ffi;
 
-fn iterate_service_tree<T, F>(bsd_name: &[u8], key: &CFString, eval: F) -> Option<T>
+fn iterate_service_tree<T, F>(bsd_name: &CStr, key: &CFString, eval: F) -> Option<T>
 where
     F: Fn(&IoObject, &CFDictionary) -> Option<T>,
 {
@@ -36,7 +38,7 @@ where
     None
 }
 
-pub(crate) fn get_disk_type(bsd_name: &[u8]) -> Option<DiskKind> {
+pub(crate) fn get_disk_type(bsd_name: &CStr) -> Option<DiskKind> {
     let characteristics_string =
         CFString::from_static_str(ffi::kIOPropertyProtocolCharacteristicsKey);
     if let Some(disk_type) =
@@ -88,7 +90,7 @@ pub(crate) fn get_disk_type(bsd_name: &[u8]) -> Option<DiskKind> {
 }
 
 /// Returns the total number of bytes read and written by the specified disk.
-pub(crate) fn get_disk_io(bsd_name: &[u8]) -> Option<(u64, u64)> {
+pub(crate) fn get_disk_io(bsd_name: &CStr) -> Option<(u64, u64)> {
     let stat_string = CFString::from_static_str(ffi::kIOBlockStorageDriverStatisticsKey);
 
     iterate_service_tree(bsd_name, &stat_string, |parent_entry, properties| {

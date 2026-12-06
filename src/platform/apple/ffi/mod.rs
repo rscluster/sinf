@@ -1,13 +1,3 @@
-#[cfg(any(
-    feature = "system",
-    all(
-        target_os = "macos",
-        feature = "component",
-        not(feature = "apple-sandbox"),
-        any(target_arch = "x86", target_arch = "x86_64")
-    )
-))]
-pub(crate) mod concurrency;
 #[cfg(feature = "disk")]
 pub(crate) mod disk;
 #[cfg(feature = "gpu")]
@@ -27,6 +17,16 @@ pub(crate) mod gpu;
     )
 ))]
 pub(crate) mod io_kit;
+#[cfg(any(
+    feature = "system",
+    all(
+        target_os = "macos",
+        feature = "component",
+        not(feature = "apple-sandbox"),
+        any(target_arch = "x86", target_arch = "x86_64")
+    )
+))]
+#[cfg_attr(not(feature = "system"), allow(dead_code))]
 pub(crate) mod mach;
 #[cfg(all(target_os = "macos", feature = "network"))]
 pub(crate) mod network;

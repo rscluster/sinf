@@ -1,4 +1,4 @@
-use crate::sys::macos::ffi::hid::HidTemperatureClient;
+use crate::sys::macos::ffi::HidTemperatureClient;
 use crate::{Component, Error};
 
 use super::ComponentInner;

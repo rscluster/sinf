@@ -1,6 +1,6 @@
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
 fn property(key: &str) -> Option<String> {
-    crate::sys::macos::ffi::system::io_platform_property(key)
+    crate::sys::macos::ffi::io_platform_property(key)
 }
 
 #[cfg(not(all(target_os = "macos", not(feature = "apple-sandbox"))))]
@@ -27,10 +27,7 @@ pub(crate) fn version() -> Option<String> {
 
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
 pub(crate) fn serial_number() -> Option<String> {
-    use objc2_io_kit::kIOPlatformSerialNumberKey;
-
-    let key = std::str::from_utf8(kIOPlatformSerialNumberKey.to_bytes()).ok()?;
-    property(key)
+    crate::sys::macos::ffi::platform_serial_number()
 }
 
 #[cfg(not(all(target_os = "macos", not(feature = "apple-sandbox"))))]
@@ -40,8 +37,5 @@ pub(crate) fn serial_number() -> Option<String> {
 
 #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
 pub(crate) fn uuid() -> Option<String> {
-    use objc2_io_kit::kIOPlatformUUIDKey;
-
-    let key = std::str::from_utf8(kIOPlatformUUIDKey.to_bytes()).ok()?;
-    property(key)
+    crate::sys::macos::ffi::platform_uuid()
 }
