@@ -253,37 +253,59 @@ pub(super) fn update_existing_process(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn _get_process_data(
-    path: &CStr,
-    proc_list: &mut HashMap<Pid, Process>,
-    pid: Pid,
-    is_thread: bool,
-    parent_pid: Option<Pid>,
+pub(super) fn update_process(
+    entry: ProcAndTasks,
+    process: &mut Process,
     uptime: u64,
     info: &SystemInfo,
     refresh_kind: ProcessRefreshKind,
-    tasks: Option<HashSet<Pid>>,
-    ids: Option<Ids>,
     buffers: &mut ProcessBuffers,
     #[cfg(feature = "gpu")] now: Instant,
-) -> Result<Option<Process>, ()> {
-    let mut proc_dir = ProcDir::new(path);
-    if let Some(ref mut entry) = proc_list.get_mut(&pid) {
-        return update_existing_process(
-            is_thread,
-            entry,
-            &mut proc_dir,
-            parent_pid,
-            uptime,
-            info,
-            refresh_kind,
-            tasks,
-            ids,
-            buffers,
-            #[cfg(feature = "gpu")]
-            now,
-        );
-    }
+) -> bool {
+    let ProcAndTasks {
+        parent_pid,
+        path,
+        tasks,
+        is_thread,
+        ids,
+        ..
+    } = entry;
+    let mut proc_dir = ProcDir::new(&path);
+    update_existing_process(
+        is_thread,
+        process,
+        &mut proc_dir,
+        parent_pid,
+        uptime,
+        info,
+        refresh_kind,
+        tasks,
+        ids,
+        buffers,
+        #[cfg(feature = "gpu")]
+        now,
+    )
+    .is_ok()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn create_process(
+    entry: ProcAndTasks,
+    uptime: u64,
+    info: &SystemInfo,
+    refresh_kind: ProcessRefreshKind,
+    buffers: &mut ProcessBuffers,
+    #[cfg(feature = "gpu")] now: Instant,
+) -> Result<Process, ()> {
+    let ProcAndTasks {
+        pid,
+        parent_pid,
+        path,
+        tasks,
+        is_thread,
+        ids,
+    } = entry;
+    let mut proc_dir = ProcDir::new(&path);
     _get_stat_data(&mut proc_dir, buffers)?;
     // `parts` borrows the `stat` buffer while `buffers` is still needed, so it is taken out and put back afterwards.
     let Some(mut parts) = parse_stat_file(&buffers.buf, None) else {
@@ -305,5 +327,5 @@ pub(super) fn _get_process_data(
         now,
     );
     new_process.inner.tasks = tasks;
-    Ok(Some(new_process))
+    Ok(new_process)
 }

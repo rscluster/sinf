@@ -12,7 +12,7 @@ La fuente de verdad es siempre el código en `src/`.
 
 ```toml
 [dependencies]
-sinf = "0.1"
+sinf = "0.1.1"
 ```
 
 Las features por defecto son `system`, `disk`, `component`, `gpu`, `network`,
@@ -20,7 +20,7 @@ Las features por defecto son `system`, `disk`, `component`, `gpu`, `network`,
 
 ```toml
 [dependencies]
-sinf = { version = "0.1", default-features = false, features = ["system", "disk"] }
+sinf = { version = "0.1.1", default-features = false, features = ["system", "disk"] }
 ```
 
 | Feature | Por defecto | Añade |
@@ -43,7 +43,7 @@ Activa features opcionales directamente:
 
 ```toml
 [dependencies]
-sinf = { version = "0.1", features = ["serde", "multithread"] }
+sinf = { version = "0.1.1", features = ["serde", "multithread"] }
 ```
 
 ## Modelo mental

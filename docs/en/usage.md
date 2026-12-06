@@ -11,7 +11,7 @@ The source of truth is always the code in `src/`.
 
 ```toml
 [dependencies]
-sinf = "0.1"
+sinf = "0.1.1"
 ```
 
 The default features are `system`, `disk`, `component`, `gpu`, `network`,
@@ -19,7 +19,7 @@ The default features are `system`, `disk`, `component`, `gpu`, `network`,
 
 ```toml
 [dependencies]
-sinf = { version = "0.1", default-features = false, features = ["system", "disk"] }
+sinf = { version = "0.1.1", default-features = false, features = ["system", "disk"] }
 ```
 
 | Feature | Default | Adds |
@@ -42,7 +42,7 @@ Enable optional features directly:
 
 ```toml
 [dependencies]
-sinf = { version = "0.1", features = ["serde", "multithread"] }
+sinf = { version = "0.1.1", features = ["serde", "multithread"] }
 ```
 
 ## Mental model

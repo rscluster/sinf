@@ -16,7 +16,6 @@ impl ProductInner {
                     .or_else(|_| {
                         std::fs::read_to_string("/sys/firmware/devicetree/base/banner-name")
                     })
-                    .or_else(|_| std::fs::read_to_string("/tmp/sinf/model"))
                     .map(|s| s.trim_end_matches('\0').to_owned())
             })
             .map(|s| s.trim().to_owned())

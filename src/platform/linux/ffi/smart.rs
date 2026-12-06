@@ -65,7 +65,11 @@ struct SgIoHdr {
     info: u32,
 }
 
+// `sg_io_hdr` stores four pointers, so its size follows the target pointer width.
+#[cfg(target_pointer_width = "64")]
 const _: () = assert!(std::mem::size_of::<SgIoHdr>() == 88);
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(std::mem::size_of::<SgIoHdr>() == 64);
 
 pub(crate) fn nvme_smart_log(path: &Path) -> Option<[u8; 512]> {
     let file = File::open(path).ok()?;

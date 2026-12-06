@@ -19,8 +19,7 @@ pub(crate) fn all_pids() -> Option<Vec<libc::pid_t>> {
         let size = capacity.checked_mul(mem::size_of::<libc::pid_t>())?;
         let size = c_int::try_from(size).ok()?;
         let mut pids = vec![0 as libc::pid_t; capacity];
-        let written =
-            unsafe { libc::proc_listallpids(pids.as_mut_ptr() as *mut c_void, size) };
+        let written = unsafe { libc::proc_listallpids(pids.as_mut_ptr() as *mut c_void, size) };
 
         if written < 1 {
             return None;

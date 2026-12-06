@@ -164,7 +164,6 @@ mod tests;
 
 pub(crate) use self::inner::compute_cpu_usage;
 pub(crate) use self::refresh::refresh_procs;
-pub(crate) use crate::sys::ffi::SharedMut;
 
 #[cfg(all(feature = "fuzzing", target_os = "linux"))]
 pub(crate) fn fuzz_parse_stat(data: &[u8]) {

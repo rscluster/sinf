@@ -47,7 +47,7 @@ Los módulos de plataforma son jerárquicos y se dividen por responsabilidad:
 - `freebsd/`, `netbsd/`: lógica en `disk/`, `network`, `process`, `system/`,
   `cpu`; bindings sysctl/kvm/ioctl en `ffi/{disk,network,process,system,utils}.rs`.
 - `linux/`: lógica en `cpu/`, `disk/`, `gpu/`, `network/`, `process/`,
-  `system/`, `hardware/`; bindings crudos en `ffi/{concurrency,disk,netlink,process,smart,system,wireless}.rs`
+  `system/`, `hardware/`; bindings crudos en `ffi/{disk,netlink,process,smart,system,wireless}.rs`
   y `ffi/gpu/`.
 - `windows/`: lógica en `component/`, `cpu/`, `disk/` (`details`, `enumerate`,
   `inner`), `gpu/`, `hardware/`, `network/` (`details`, `table`), `process/`
@@ -87,7 +87,7 @@ en `docs/snippets/`; arquitectura, estructura y API en `docs/en/` y `docs/es/`.
 | FFI de procesos Apple | `src/platform/apple/ffi/process.rs` |
 | FFI de plataforma macOS | `src/platform/apple/macos/ffi/` |
 | Refresco paralelo de procesos macOS | `src/platform/apple/system/process.rs` |
-| Helper paralelo Linux (rediseño pendiente) | `src/platform/linux/ffi/concurrency.rs` |
+| Refresco paralelo de procesos Linux | `src/platform/linux/process/refresh/mod.rs` |
 | Parseo SMBIOS Windows | `src/platform/windows/ffi/smbios/` |
 | IDs de vendor PCI | `src/gpu/vendor/ids/` |
 | Tipo de error | `src/support/error.rs` |
@@ -151,9 +151,9 @@ concreto en vez de un único tipo de respuesta genérico.
 
 En Apple, los módulos de dominio nunca importan tipos de CoreFoundation ni
 IOKit: los metadatos de volúmenes se exponen con `VolumeProperties`/`VolumeUrl`,
-y `macos/ffi/` solo re-exporta valores Rust. El refresco de procesos con
-`multithread` paraleliza entradas `&mut Process` disjuntas en vez de compartir
-un mapa mutable; `apple-sandbox` lo mantiene secuencial.
+y `macos/ffi/` solo re-exporta valores Rust. En Apple y Linux, el refresco de
+procesos con `multithread` paraleliza entradas `&mut Process` disjuntas en vez
+de compartir un mapa mutable; `apple-sandbox` lo mantiene secuencial.
 
 ## Política de dependencias
 

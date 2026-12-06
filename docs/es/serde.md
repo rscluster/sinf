@@ -5,7 +5,7 @@ Sin esta feature el crate no depende de `serde`.
 
 ```toml
 [dependencies]
-sinf = { version = "0.1", features = ["serde"] }
+sinf = { version = "0.1.1", features = ["serde"] }
 serde_json = "1"
 ```
 

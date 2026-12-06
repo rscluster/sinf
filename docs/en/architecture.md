@@ -103,12 +103,12 @@ Each backend implements the same domain split:
 - `VolumeUrl` owns the retained `CFURL` inside the FFI layer. IOKit disk keys
   and IOPlatform properties live under `platform/apple/macos/ffi/` and
   `platform/apple/ffi/io_kit.rs`.
-- Under `multithread`, process refresh updates existing entries through
-  disjoint `&mut Process` references collected from the map and creates new
-  processes without touching it. No worker receives a shared `&mut HashMap`.
+- Under `multithread`, macOS and Linux process refresh update existing entries
+  through disjoint `&mut Process` references collected from the map and create
+  new processes without touching it. No worker receives a shared `&mut HashMap`.
   `apple-sandbox` keeps process refresh sequential.
-- `platform/apple/ffi/concurrency.rs` was removed. Linux keeps its own
-  `platform/linux/ffi/concurrency.rs` helper pending a separate redesign.
+- The `platform/apple/ffi/concurrency.rs` and `platform/linux/ffi/concurrency.rs`
+  helpers were removed.
 
 ## Feature gating
 
