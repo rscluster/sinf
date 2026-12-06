@@ -15,6 +15,7 @@ use windows::Win32::NetworkManagement::Ndis::{
     IfOperStatusNotPresent, IfOperStatusTesting, IfOperStatusUnknown, IfOperStatusUp,
     MediaConnectStateDisconnected,
 };
+use windows::Win32::Networking::WinSock::SOCKET_ADDRESS;
 use windows::Win32::Networking::WinSock::{
     AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6,
 };
@@ -101,6 +102,14 @@ impl Drop for InterfaceAddressIterator {
 }
 
 pub(crate) fn get_interface_address() -> Result<InterfaceAddressIterator, String> {
+    get_interface_address_with_flags(
+        GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_DNS_SERVER,
+    )
+}
+
+fn get_interface_address_with_flags(
+    flags: windows::Win32::NetworkManagement::IpHelper::GET_ADAPTERS_ADDRESSES_FLAGS,
+) -> Result<InterfaceAddressIterator, String> {
     // https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getadaptersaddresses#remarks A 15k buffer is recommended.
     let mut size: u32 = 15 * 1024;
     let mut ret = ERROR_SUCCESS.0;
@@ -112,7 +121,7 @@ pub(crate) fn get_interface_address() -> Result<InterfaceAddressIterator, String
             iterator = iterator.realloc(size as _)?;
             ret = GetAdaptersAddresses(
                 AF_UNSPEC.0.into(),
-                GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_DNS_SERVER,
+                flags,
                 None,
                 Some(iterator.buf),
                 &mut size,
@@ -127,6 +136,40 @@ pub(crate) fn get_interface_address() -> Result<InterfaceAddressIterator, String
     }
 
     Err(format!("GetAdaptersAddresses() failed with code {ret}"))
+}
+
+pub(crate) fn dns_servers() -> Vec<IpAddr> {
+    let Ok(mut iterator) =
+        get_interface_address_with_flags(GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_ANYCAST)
+    else {
+        return Vec::new();
+    };
+
+    let mut servers = Vec::new();
+    let mut seen = HashSet::new();
+    while !iterator.adapter.is_null() {
+        unsafe {
+            let adapter = iterator.adapter;
+            iterator.adapter = (*adapter).Next;
+
+            let mut dns = (*adapter).FirstDnsServerAddress;
+            while !dns.is_null() {
+                let address = (*dns).Address;
+                if let Some(ip) = get_ip_address_from_socket_address_ptr(&address)
+                    && seen.insert(ip)
+                {
+                    servers.push(ip);
+                }
+                dns = (*dns).Next;
+            }
+        }
+    }
+    servers
+}
+
+fn get_ip_address_from_socket_address_ptr(address: &SOCKET_ADDRESS) -> Option<IpAddr> {
+    let socket_address = NonNull::new(address.lpSockaddr)?;
+    get_ip_address_from_socket_address(socket_address)
 }
 
 fn get_ip_networks(mut prefixes_ptr: *mut IP_ADAPTER_UNICAST_ADDRESS_LH) -> HashSet<IpNetwork> {
@@ -148,6 +191,7 @@ fn get_ip_networks(mut prefixes_ptr: *mut IP_ADAPTER_UNICAST_ADDRESS_LH) -> Hash
 
 pub(crate) struct InterfaceRow {
     pub(crate) id: Vec<u16>,
+    pub(crate) guid: windows::core::GUID,
     pub(crate) name: OsString,
     pub(crate) in_octets: u64,
     pub(crate) out_octets: u64,
@@ -205,6 +249,7 @@ pub(crate) fn interface_rows() -> Option<Vec<InterfaceRow>> {
             let row = &*entries.offset(index as _);
             rows.push(InterfaceRow {
                 id: interface_id(row),
+                guid: row.InterfaceGuid,
                 name: interface_name(row),
                 in_octets: row.InOctets,
                 out_octets: row.OutOctets,
@@ -227,7 +272,9 @@ pub(crate) fn interface_rows() -> Option<Vec<InterfaceRow>> {
 }
 
 /// Converts a Windows socket address to an IP address.
-fn get_ip_address_from_socket_address(socket_address: NonNull<SOCKADDR>) -> Option<IpAddr> {
+pub(crate) fn get_ip_address_from_socket_address(
+    socket_address: NonNull<SOCKADDR>,
+) -> Option<IpAddr> {
     let socket_address_family = unsafe { socket_address.as_ref().sa_family };
     match socket_address_family {
         AF_INET => {

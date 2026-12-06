@@ -3,6 +3,7 @@
 pub(crate) unsafe trait SMBIOSType {}
 
 // Described in table 11 of the standard.
+#[cfg(feature = "system")]
 #[repr(C, packed)]
 pub(crate) struct SMBIOSUuid {
     pub(crate) time_low: u32,
@@ -13,6 +14,7 @@ pub(crate) struct SMBIOSUuid {
     pub(crate) node: [u8; 6],
 }
 
+#[cfg(feature = "system")]
 impl std::fmt::Display for SMBIOSUuid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -34,6 +36,36 @@ impl std::fmt::Display for SMBIOSUuid {
 }
 
 #[repr(C, packed)]
+pub(crate) struct SMBIOSBiosInformation {
+    pub(crate) _type: u8,
+    pub(crate) length: u8,
+    pub(crate) _handle: u16,
+    pub(crate) vendor: u8,
+    pub(crate) version: u8,
+    pub(crate) _starting_address_segment: u16,
+    pub(crate) release_date: u8,
+}
+
+// Safety: `SMBIOSBiosInformation` is `#[repr(C, packed)]` and holds only plain data fields.
+unsafe impl SMBIOSType for SMBIOSBiosInformation {}
+
+#[repr(C, packed)]
+pub(crate) struct SMBIOSSystemEnclosure {
+    pub(crate) _type: u8,
+    pub(crate) length: u8,
+    pub(crate) _handle: u16,
+    pub(crate) manufacturer: u8,
+    pub(crate) enclosure_type: u8,
+    pub(crate) version: u8,
+    pub(crate) serial_number: u8,
+    pub(crate) asset_tag: u8,
+}
+
+// Safety: `SMBIOSSystemEnclosure` is `#[repr(C, packed)]` and holds only plain data fields.
+unsafe impl SMBIOSType for SMBIOSSystemEnclosure {}
+
+#[cfg(feature = "system")]
+#[repr(C, packed)]
 pub(crate) struct SMBIOSSystemInformation {
     pub(crate) _type: u8,
     pub(crate) length: u8,
@@ -49,8 +81,10 @@ pub(crate) struct SMBIOSSystemInformation {
 }
 
 // Safety: `SMBIOSSystemInformation` is `#[repr(C, packed)]` and holds only plain data fields.
+#[cfg(feature = "system")]
 unsafe impl SMBIOSType for SMBIOSSystemInformation {}
 
+#[cfg(feature = "system")]
 #[repr(C, packed)]
 pub(crate) struct SMBIOSBaseboardInformation {
     pub(crate) _type: u8,
@@ -60,10 +94,10 @@ pub(crate) struct SMBIOSBaseboardInformation {
     pub(crate) product_name: u8,
     pub(crate) version: u8,
     pub(crate) serial_number: u8,
-    pub(crate) asset_tag: u8,
 }
 
 // Safety: `SMBIOSBaseboardInformation` is `#[repr(C, packed)]` and holds only plain data fields.
+#[cfg(feature = "system")]
 unsafe impl SMBIOSType for SMBIOSBaseboardInformation {}
 
 /// Copies an SMBIOS structure out of a byte buffer.

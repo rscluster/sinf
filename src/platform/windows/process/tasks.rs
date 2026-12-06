@@ -4,7 +4,9 @@ use crate::Pid;
 use crate::sys::ffi::process::thread_ids;
 
 fn process_tasks(pid: Pid) -> Option<HashSet<Pid>> {
-    thread_ids(pid).map(|ids| ids.into_iter().map(Pid::from_u32).collect())
+    thread_ids(pid)
+        .filter(|ids| !ids.is_empty())
+        .map(|ids| ids.into_iter().map(Pid::from_u32).collect())
 }
 
 impl super::ProcessInner {

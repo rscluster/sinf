@@ -5,7 +5,7 @@ use crate::sys::ffi::disk::{
     DriveType, drive_type, get_logical_drive_strings, get_volume_guid_paths,
     get_volume_information, get_volume_path_names_for_volume_name, get_volume_serial_number,
 };
-use crate::{Disk, DiskKind, DiskRefreshKind};
+use crate::{Disk, DiskIo, DiskKind, DiskRefreshKind};
 
 use super::DiskInner;
 
@@ -34,25 +34,35 @@ pub(crate) fn get_list(
     }
 }
 
+struct LocalVolume {
+    name: OsString,
+    file_system: OsString,
+    is_removable: bool,
+    is_read_only: bool,
+    is_optical: bool,
+    device_path: Vec<u16>,
+    volume_flags: u32,
+    mount_paths: Vec<Vec<u16>>,
+}
+
 fn get_local_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
-    for volume_name in get_volume_guid_paths() {
+    let volumes = crate::sys::parallel::map(get_volume_guid_paths(), |volume_name| {
         let mount_paths = get_volume_path_names_for_volume_name(&volume_name[..]);
         if mount_paths.is_empty() {
-            continue;
+            return None;
         }
 
-        let (is_local, is_removable) = match drive_type(&volume_name) {
-            DriveType::Fixed => (true, false),
-            DriveType::Removable | DriveType::Cdrom => (true, true),
-            _ => (false, false),
+        let (is_local, is_removable, is_optical) = match drive_type(&volume_name) {
+            DriveType::Fixed => (true, false, false),
+            DriveType::Removable => (true, true, false),
+            DriveType::Cdrom => (true, true, true),
+            _ => (false, false, false),
         };
         if !is_local {
-            continue;
+            return None;
         }
 
-        let Some((name, file_system, is_read_only)) = get_volume_information(&volume_name) else {
-            continue;
-        };
+        let (name, file_system, is_read_only, volume_flags) = get_volume_information(&volume_name)?;
 
         // The device path is the volume name without the trailing backslash.
         let device_path = volume_name[..volume_name.len().saturating_sub(2)]
@@ -61,11 +71,23 @@ fn get_local_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
             .chain([0])
             .collect::<Vec<_>>();
 
-        for mount_path in mount_paths {
-            if let Some(disk) = disks
-                .iter_mut()
-                .find(|d| d.inner.mount_point == mount_path && d.inner.file_system == file_system)
-            {
+        Some(LocalVolume {
+            name,
+            file_system,
+            is_removable,
+            is_read_only,
+            is_optical,
+            device_path,
+            volume_flags,
+            mount_paths,
+        })
+    });
+
+    for volume in volumes.into_iter().flatten() {
+        for mount_path in volume.mount_paths {
+            if let Some(disk) = disks.iter_mut().find(|d| {
+                d.inner.mount_point == mount_path && d.inner.file_system == volume.file_system
+            }) {
                 disk.refresh_specifics(refreshes);
                 disk.inner.updated = true;
                 continue;
@@ -80,14 +102,16 @@ fn get_local_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
             disks
                 .push_mut(new_disk(
                     DiskKind::Unknown(-1),
-                    name.clone(),
+                    volume.name.clone(),
                     volume_serial_number,
-                    file_system.clone(),
+                    volume.file_system.clone(),
                     mount_path,
                     s_mount_point,
-                    is_removable,
-                    is_read_only,
-                    device_path.clone(),
+                    volume.is_removable,
+                    volume.is_read_only,
+                    volume.is_optical,
+                    volume.device_path.clone(),
+                    volume.volume_flags,
                 ))
                 .refresh_specifics(refreshes);
         }
@@ -100,7 +124,9 @@ fn get_remote_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
             continue;
         }
 
-        let Some((name, file_system, is_read_only)) = get_volume_information(&mount_path) else {
+        let Some((name, file_system, is_read_only, volume_flags)) =
+            get_volume_information(&mount_path)
+        else {
             continue;
         };
 
@@ -139,7 +165,9 @@ fn get_remote_volumes(disks: &mut Vec<Disk>, refreshes: DiskRefreshKind) {
                 s_mount_point,
                 true,
                 is_read_only,
+                false,
                 device_path,
+                volume_flags,
             ))
             .refresh_specifics(refreshes);
     }
@@ -155,7 +183,9 @@ fn new_disk(
     s_mount_point: OsString,
     is_removable: bool,
     is_read_only: bool,
+    is_optical: bool,
     device_path: Vec<u16>,
+    volume_flags: u32,
 ) -> Disk {
     Disk {
         inner: DiskInner {
@@ -169,7 +199,12 @@ fn new_disk(
             available_space: 0,
             is_removable,
             is_read_only,
+            is_optical,
             device_path,
+            disk_number: None,
+            partition_number: None,
+            volume_flags,
+            io: DiskIo::default(),
             old_written_bytes: 0,
             old_read_bytes: 0,
             written_bytes: 0,

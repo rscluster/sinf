@@ -1,6 +1,7 @@
 mod accessors;
 mod cpu;
 mod disk;
+mod extra;
 #[cfg(feature = "gpu")]
 mod gpu;
 mod inner;

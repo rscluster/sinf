@@ -42,10 +42,10 @@ impl Disks {
 
     /// Returns all partitions of the listed disks.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows.
     pub fn partitions(&self) -> Vec<Partition> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => {
+            any(target_os = "linux", target_os = "android", windows) => {
                 crate::sys::disk::partitions()
             }
             _ => Vec::new(),

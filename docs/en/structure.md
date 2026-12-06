@@ -47,9 +47,11 @@ Platform modules are hierarchical and split by responsibility:
 - `linux/`: logic in `cpu/`, `disk/`, `gpu/`, `network/`, `process/`,
   `system/`, `hardware/`; raw bindings in `ffi/{concurrency,disk,netlink,process,smart,system,wireless}.rs`
   and `ffi/gpu/`.
-- `windows/`: logic in `component/`, `cpu/`, `disk/`, `gpu/`, `network/`,
-  `process/`, `system/`, `users/`; raw Win32/COM/WMI/SMBIOS bindings in
-  `ffi/{component,cpu,disk,gpu,handle,network,process,sid,system,user}.rs`
+- `windows/`: logic in `component/`, `cpu/`, `disk/` (`details`, `enumerate`,
+  `inner`), `gpu/`, `hardware/`, `network/` (`details`, `table`), `process/`
+  (`extra`, `tasks`), `system/` (`cpu_details`, `memory_details`), `users/`,
+  plus the Windows-only `parallel` module; raw Win32/COM/WMI/SMBIOS bindings in
+  `ffi/{component,cpu,disk,disk_details,gpu,handle,handles,network,network_details,power,process,sid,system,tcp_stats,user,wireless}.rs`
   and `ffi/smbios/`.
 - `network_data/`: shared interface counters and snapshots used by every backend.
 - `gpu/vendor/`: lookup plus `ids/` ranges (`below_1000`, `range_*`).
@@ -74,7 +76,11 @@ Platform modules are hierarchical and split by responsibility:
 | Linux OS wrappers | `src/platform/linux/ffi/{system,disk,netlink,wireless,smart,process}.rs` |
 | Linux GPU bindings | `src/platform/linux/ffi/gpu/` |
 | Unix network wrappers | `src/platform/unix/ffi/network.rs` |
-| Windows network wrappers | `src/platform/windows/ffi/network.rs` |
+| Windows network wrappers | `src/platform/windows/ffi/{network,network_details,wireless}.rs` |
+| Windows disk wrappers | `src/platform/windows/ffi/{disk,disk_details}.rs` |
+| Windows process handles / TCP stats / power | `src/platform/windows/ffi/{handles,tcp_stats,power}.rs` |
+| Windows hardware inventory | `src/platform/windows/hardware/` |
+| Windows parallel helper | `src/platform/windows/parallel.rs` |
 | Apple/BSD FFI bindings | `src/platform/<os>/ffi/` |
 | Windows SMBIOS parsing | `src/platform/windows/ffi/smbios/` |
 | PCI vendor IDs | `src/gpu/vendor/ids/` |

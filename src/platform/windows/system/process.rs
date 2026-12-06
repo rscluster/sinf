@@ -44,7 +44,6 @@ impl SystemInner {
             return 0;
         };
 
-        let mut num_procs = 0; // Tracks the number of updated processes.
         let process_list = &mut self.process_list;
 
         #[cfg(feature = "gpu")]
@@ -54,48 +53,76 @@ impl SystemInner {
             gpu_query.refresh();
         }
 
+        let mut new_entries = Vec::new();
+        let mut existing_entries = Vec::new();
         for process_entry in &process_entries {
             let proc_id = Pid::from_u32(process_entry.pid);
-
             if filter_callback(proc_id, filter_array) {
-                // The process is already listed.
-                if let Some(p) = process_list.get_mut(&proc_id) {
-                    // Update it with the most recent information.
-                    let p = &mut p.inner;
-                    p.update(
-                        refresh_kind,
-                        nb_cpus,
-                        now,
-                        false,
-                        process_entry.threads,
-                        #[cfg(feature = "gpu")]
-                        &mut self.gpu_query,
-                    );
-
-                    // Update the parent process.
-                    let parent = if process_entry.parent_pid == 0 {
-                        None
-                    } else {
-                        Some(Pid::from_u32(process_entry.parent_pid))
-                    };
-
-                    p.parent = parent;
+                if process_list.contains_key(&proc_id) {
+                    existing_entries.push((proc_id, process_entry));
                 } else {
-                    // Build a new 'ProcessInner' from the Windows process entry.
-                    let mut p = ProcessInner::from_process_entry(process_entry, now);
-                    p.update(
-                        refresh_kind,
-                        nb_cpus,
-                        now,
-                        false,
-                        process_entry.threads,
-                        #[cfg(feature = "gpu")]
-                        &mut self.gpu_query,
-                    );
-                    process_list.insert(proc_id, Process { inner: p });
+                    new_entries.push((proc_id, process_entry));
                 }
+            }
+        }
+        let mut num_procs = 0;
 
-                num_procs += 1;
+        // Existing processes keep their handles, I/O history and GPU counters.
+        for (proc_id, process_entry) in existing_entries {
+            if let Some(p) = process_list.get_mut(&proc_id) {
+                p.inner.update(
+                    refresh_kind,
+                    nb_cpus,
+                    now,
+                    false,
+                    process_entry.threads,
+                    #[cfg(feature = "gpu")]
+                    &mut self.gpu_query,
+                );
+                p.inner.parent = if process_entry.parent_pid == 0 {
+                    None
+                } else {
+                    Some(Pid::from_u32(process_entry.parent_pid))
+                };
+                if p.inner.is_exited() {
+                    p.inner.set_nonexistent();
+                    p.inner.switch_updated();
+                } else {
+                    num_procs += 1;
+                }
+            }
+        }
+
+        // The first refresh usually creates every process entry. Building them
+        // without the shared GPU query lets the Windows backend use its own
+        // scoped-thread pool, then the GPU counters are attached sequentially.
+        let new_processes = crate::sys::parallel::map(new_entries, |(proc_id, process_entry)| {
+            let mut process = ProcessInner::from_process_entry(process_entry, now);
+            process.update_without_gpu(refresh_kind, nb_cpus, now, false, process_entry.threads);
+            process.parent = if process_entry.parent_pid == 0 {
+                None
+            } else {
+                Some(Pid::from_u32(process_entry.parent_pid))
+            };
+            (proc_id, process)
+        });
+
+        #[cfg(feature = "gpu")]
+        let mut new_pids = Vec::with_capacity(new_processes.len());
+        for (proc_id, process) in new_processes {
+            if process.is_exited() {
+                continue;
+            }
+            num_procs += 1;
+            #[cfg(feature = "gpu")]
+            new_pids.push(proc_id);
+            process_list.insert(proc_id, Process { inner: process });
+        }
+
+        #[cfg(feature = "gpu")]
+        for proc_id in new_pids {
+            if let Some(process) = process_list.get_mut(&proc_id) {
+                process.inner.refresh_gpu(refresh_kind, &mut self.gpu_query);
             }
         }
 

@@ -16,7 +16,10 @@ use windows::Win32::Foundation::{
     STATUS_BUFFER_OVERFLOW, STATUS_BUFFER_TOO_SMALL, STATUS_INFO_LENGTH_MISMATCH, STILL_ACTIVE,
     UNICODE_STRING, WAIT_OBJECT_0,
 };
-use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+use windows::Win32::Security::{
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, PSID, TOKEN_MANDATORY_LABEL,
+    TOKEN_QUERY, TOKEN_USER, TokenIntegrityLevel, TokenUser,
+};
 use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -31,10 +34,11 @@ use windows::Win32::System::ProcessStatus::{
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOEXW;
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, GetProcessHandleCount, GetProcessIoCounters, GetProcessTimes,
-    GetSystemTimes, INFINITE, IO_COUNTERS, OpenProcess, OpenProcessToken, PEB,
-    PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, PROCESS_VM_READ, TerminateProcess, WaitForSingleObject,
+    GetExitCodeProcess, GetPriorityClass, GetProcessAffinityMask, GetProcessHandleCount,
+    GetProcessIoCounters, GetProcessTimes, GetSystemTimes, INFINITE, IO_COUNTERS, OpenProcess,
+    OpenProcessToken, PEB, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, PROCESS_VM_READ,
+    TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::CommandLineToArgvW;
 use windows::core::{Owned, PCWSTR};
@@ -169,6 +173,72 @@ pub(crate) fn process_io_counters(handle: &HandleWrapper) -> Option<(u64, u64)> 
     unsafe { GetProcessIoCounters(handle.raw(), counters.as_mut_ptr()) }.ok()?;
     let counters = unsafe { counters.assume_init() };
     Some((counters.ReadTransferCount, counters.WriteTransferCount))
+}
+
+pub(crate) fn process_priority(handle: &HandleWrapper) -> Option<u32> {
+    let priority = unsafe { GetPriorityClass(handle.raw()) };
+    (priority != 0).then_some(priority)
+}
+
+pub(crate) fn process_affinity(handle: &HandleWrapper) -> Option<(usize, usize)> {
+    let mut process_mask = 0usize;
+    let mut system_mask = 0usize;
+    unsafe { GetProcessAffinityMask(handle.raw(), &mut process_mask, &mut system_mask) }.ok()?;
+    Some((process_mask, system_mask))
+}
+
+pub(crate) fn process_integrity_level(handle: &HandleWrapper) -> Option<String> {
+    let mut token = Default::default();
+    if unsafe { OpenProcessToken(handle.raw(), TOKEN_QUERY, &mut token) }.is_err() {
+        return None;
+    }
+    let token = HandleWrapper::new(token)?;
+
+    let mut size = 0u32;
+    let _ = unsafe { GetTokenInformation(token.raw(), TokenIntegrityLevel, None, 0, &mut size) };
+    if size == 0 {
+        return None;
+    }
+
+    // `TOKEN_MANDATORY_LABEL` contains pointers, so keep the buffer aligned.
+    let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+    if unsafe {
+        GetTokenInformation(
+            token.raw(),
+            TokenIntegrityLevel,
+            Some(buffer.as_mut_ptr().cast()),
+            size,
+            &mut size,
+        )
+    }
+    .is_err()
+    {
+        return None;
+    }
+
+    let label = unsafe { &*(buffer.as_ptr() as *const TOKEN_MANDATORY_LABEL) };
+    let sid: PSID = label.Label.Sid;
+    if sid.is_invalid() {
+        return None;
+    }
+    let count = unsafe { *GetSidSubAuthorityCount(sid) } as u32;
+    if count == 0 {
+        return None;
+    }
+    let rid = unsafe { *GetSidSubAuthority(sid, count - 1) };
+    Some(
+        match rid {
+            0x0000 => "Untrusted",
+            0x1000 => "Low",
+            0x2000 => "Medium",
+            0x2100 => "Medium Plus",
+            0x3000 => "High",
+            0x4000 => "System",
+            0x5000 => "Protected Process",
+            _ => return Some(format!("0x{rid:04x}")),
+        }
+        .to_owned(),
+    )
 }
 
 pub(crate) fn process_times(handle: &HandleWrapper) -> Option<ProcessTimes> {
@@ -414,9 +484,19 @@ unsafe fn ph_query_process_variable_size(
 fn get_cmd_line_new(handle: HANDLE) -> Option<Vec<u16>> {
     unsafe {
         let buffer = ph_query_process_variable_size(handle, ProcessCommandLineInformation)?;
-        let buffer = (*(buffer.as_ptr() as *const UNICODE_STRING)).Buffer;
+        // The returned UNICODE_STRING is not guaranteed to be NUL-terminated.
+        // The real length is in `Length` (bytes); using `as_wide()` can read
+        // trailing uninitialized bytes and corrupt the last argument.
+        let unicode = std::ptr::read_unaligned(buffer.as_ptr() as *const UNICODE_STRING);
+        if unicode.Buffer.is_null() || unicode.Length == 0 {
+            return None;
+        }
 
-        Some(buffer.as_wide().to_vec())
+        let len = unicode.Length as usize / 2;
+        let command_line = std::slice::from_raw_parts(unicode.Buffer.0 as *const u16, len).to_vec();
+        let mut command_line = command_line;
+        command_line.push(0);
+        Some(command_line)
     }
 }
 
@@ -654,7 +734,7 @@ impl ProcessParamsReader {
 
     pub(crate) fn parent_pid(&self) -> Option<Option<u32>> {
         self.basic.as_ref().map(|info| {
-            let ppid = info.InheritedFromUniqueProcessId as usize;
+            let ppid = info.InheritedFromUniqueProcessId;
             (ppid != 0).then_some(ppid as u32)
         })
     }

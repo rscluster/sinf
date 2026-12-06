@@ -46,9 +46,11 @@ Los módulos de plataforma son jerárquicos y se dividen por responsabilidad:
 - `linux/`: lógica en `cpu/`, `disk/`, `gpu/`, `network/`, `process/`,
   `system/`, `hardware/`; bindings crudos en `ffi/{concurrency,disk,netlink,process,smart,system,wireless}.rs`
   y `ffi/gpu/`.
-- `windows/`: lógica en `component/`, `cpu/`, `disk/`, `gpu/`, `network/`,
-  `process/`, `system/`, `users/`; bindings Win32/COM/WMI/SMBIOS en
-  `ffi/{component,cpu,disk,gpu,handle,network,process,sid,system,user}.rs`
+- `windows/`: lógica en `component/`, `cpu/`, `disk/` (`details`, `enumerate`,
+  `inner`), `gpu/`, `hardware/`, `network/` (`details`, `table`), `process/`
+  (`extra`, `tasks`), `system/` (`cpu_details`, `memory_details`), `users/`,
+  más el módulo `parallel` exclusivo de Windows; bindings Win32/COM/WMI/SMBIOS
+  en `ffi/{component,cpu,disk,disk_details,gpu,handle,handles,network,network_details,power,process,sid,system,tcp_stats,user,wireless}.rs`
   y `ffi/smbios/`.
 - `network_data/`: contadores y snapshots de interfaz compartidos por todos los backends.
 - `gpu/vendor/`: lookup y rangos en `ids/` (`below_1000`, `range_*`).
@@ -72,7 +74,11 @@ en `docs/snippets/`; arquitectura, estructura y API en `docs/en/` y `docs/es/`.
 | Wrappers de Linux | `src/platform/linux/ffi/{system,disk,netlink,wireless,smart,process}.rs` |
 | Bindings GPU Linux | `src/platform/linux/ffi/gpu/` |
 | Wrappers de red Unix | `src/platform/unix/ffi/network.rs` |
-| Wrappers de red Windows | `src/platform/windows/ffi/network.rs` |
+| Wrappers de red Windows | `src/platform/windows/ffi/{network,network_details,wireless}.rs` |
+| Wrappers de disco Windows | `src/platform/windows/ffi/{disk,disk_details}.rs` |
+| Handles / TCP stats / energía Windows | `src/platform/windows/ffi/{handles,tcp_stats,power}.rs` |
+| Inventario hardware Windows | `src/platform/windows/hardware/` |
+| Helper paralelo Windows | `src/platform/windows/parallel.rs` |
 | Bindings FFI Apple/BSD | `src/platform/<os>/ffi/` |
 | Parseo SMBIOS Windows | `src/platform/windows/ffi/smbios/` |
 | IDs de vendor PCI | `src/gpu/vendor/ids/` |

@@ -46,13 +46,23 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
 - **Raspberry Pi**: la compilación cruzada suele ser más rápida que compilar en
   el dispositivo. Ver [CONTRIBUTING.md](../../CONTRIBUTING.md#cross-compilation-raspberry-pi-example).
 - **Inventario hardware** está implementado por el backend Linux en Linux y
-  Android (con cobertura parcial en Android); el resto de plataformas devuelve
+  Android (con cobertura parcial en Android) y por el backend Windows (SMBIOS,
+  SetupAPI y Win32). Windows deja vacías las secciones de firmware que el
+  hipervisor omite. macOS, iOS, FreeBSD y NetBSD devuelven
   `Error::Unsupported` o campos vacíos.
 - **Detalles extendidos de sistema, discos, red y procesos** (zram, NUMA, PSI,
   topología de CPU, particiones, salud/SMART de disco, rutas, DNS, sockets,
   wireless, namespaces y etiquetas de seguridad) están implementados en Linux
   y Android. Los campos SMART nativos normalmente requieren root o acceso
-  equivalente al dispositivo crudo. Otras plataformas devuelven valores
-  básicos, colecciones vacías o `None`.
-- **El uso de red por proceso** es solo TCP y lee `TCP_INFO`; no incluye
-  tráfico UDP ni de sockets Unix.
+  equivalente al dispositivo crudo. Windows implementa un subconjunto nativo:
+  caché de memoria, flags/topología/cachés/frecuencia de CPU, gobernador y
+  frecuencia mínima desde el plan de energía, particiones, salud/SMART,
+  opciones de montaje, contadores de I/O, rutas, DNS, sockets TCP/UDP, wireless
+  (WLAN), prioridad/nice/afinidad/I/O/lista de ficheros abiertos de procesos,
+  nivel de integridad del token y estadísticas extendidas TCP. Los campos no
+  soportados devuelven valores básicos, colecciones vacías o `None`. macOS,
+  iOS, FreeBSD y NetBSD usan el fallback básico.
+- **El uso de red por proceso** es solo TCP. Linux/Android leen `TCP_INFO`;
+  Windows usa estadísticas extendidas TCP, donde la recolección de bytes
+  normalmente requiere privilegios de administrador. No incluye tráfico UDP ni
+  de sockets Unix.

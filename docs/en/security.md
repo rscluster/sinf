@@ -28,6 +28,12 @@ Relevant risks:
 - Parser tests cover truncated and garbage input; DMI, EDID, proc stat and diskstats have `cargo-fuzz` targets.
 - Windows process termination calls `TerminateProcess` directly instead of
   spawning `taskkill.exe`.
+- Windows process file-handle enumeration duplicates handles with
+  `PROCESS_DUP_HANDLE` and resolves paths with `GetFinalPathNameByHandleW`; it
+  does not request additional privileges.
+- Windows TCP byte statistics use `SetPerTcpConnectionEStats`, which normally
+  requires administrator privileges. The library reports the socket count and
+  leaves byte counters at zero when collection cannot be enabled.
 - GitHub Actions run with `contents: read` by default and are pinned by commit SHA.
 - A monthly workflow runs `cargo audit`, `cargo deny` and the security test suite.
 - Dependabot watches Cargo and GitHub Actions dependencies.
@@ -35,7 +41,10 @@ Relevant risks:
 ## Maturity and limits
 
 Hardware inventory is implemented by the Linux backend on Linux and Android
-(best effort on Android). Other platforms return `Error::Unsupported`.
+(best effort on Android) and by the Windows backend through SMBIOS, SetupAPI
+and Win32. Windows inventory may expose serial numbers, asset tags and monitor
+IDs; redact them before logging. macOS, iOS, FreeBSD and NetBSD return
+`Error::Unsupported`.
 FFI-backed platform code still needs platform-specific review and CI coverage. GitHub Actions are referenced by version tags; pinning
 them to commit SHAs is now applied in this repository.
 

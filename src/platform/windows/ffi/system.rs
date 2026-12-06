@@ -25,6 +25,7 @@ pub(crate) struct PerformanceInfo {
     pub(crate) physical_total: u64,
     pub(crate) commit_limit: u64,
     pub(crate) commit_total: u64,
+    pub(crate) system_cache: u64,
 }
 
 pub(crate) fn uptime_seconds() -> u64 {
@@ -89,6 +90,7 @@ pub(crate) fn performance_info() -> Option<PerformanceInfo> {
             physical_total: perf_info.PhysicalTotal as u64,
             commit_limit: perf_info.CommitLimit as u64,
             commit_total: perf_info.CommitTotal as u64,
+            system_cache: perf_info.SystemCache as u64,
         })
     } else {
         None

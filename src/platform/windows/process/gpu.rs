@@ -21,6 +21,16 @@ impl GpuInfo {
     }
 }
 
+impl ProcessInner {
+    pub(crate) fn refresh_gpu(
+        &mut self,
+        refresh_kind: ProcessRefreshKind,
+        gpu_query: &mut Option<Query>,
+    ) {
+        refresh_gpu(self, refresh_kind, gpu_query);
+    }
+}
+
 pub(super) fn refresh_gpu(
     p: &mut ProcessInner,
     refresh_kind: ProcessRefreshKind,

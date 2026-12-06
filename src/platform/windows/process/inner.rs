@@ -6,9 +6,10 @@ use crate::sys::ffi::HandleWrapper;
 #[cfg(feature = "gpu")]
 use crate::sys::ffi::cpu::Query;
 use crate::sys::ffi::process::{
-    ProcessEntry, open_process_handler, process_memory_info, terminate_process,
+    ProcessEntry, exit_code, open_process_handler, process_memory_info, terminate_process,
 };
 use crate::{Pid, ProcessStatus, Signal};
+use windows::Win32::Foundation::STILL_ACTIVE;
 
 use super::cpu::{CPUsageCalculationValues, compute_cpu_usage};
 use super::disk::update_disk_usage;
@@ -62,6 +63,16 @@ impl ProcessInner {
         None
     }
 
+    /// Returns `true` when the OS reports a final exit code for this process.
+    ///
+    /// Toolhelp snapshots can briefly list a process that has already exited;
+    /// without this check `refresh_processes` would keep reporting it.
+    pub(crate) fn is_exited(&self) -> bool {
+        self.get_handle()
+            .and_then(exit_code)
+            .is_some_and(|code| code != STILL_ACTIVE.0 as u32)
+    }
+
     pub(crate) fn update(
         &mut self,
         refresh_kind: crate::ProcessRefreshKind,
@@ -70,6 +81,45 @@ impl ProcessInner {
         refresh_parent: bool,
         nb_threads: u32,
         #[cfg(feature = "gpu")] gpu_query: &mut Option<Query>,
+    ) {
+        self.update_inner(
+            refresh_kind,
+            nb_cpus,
+            now,
+            refresh_parent,
+            nb_threads,
+            #[cfg(feature = "gpu")]
+            Some(gpu_query),
+        );
+    }
+
+    pub(crate) fn update_without_gpu(
+        &mut self,
+        refresh_kind: crate::ProcessRefreshKind,
+        nb_cpus: u64,
+        now: u64,
+        refresh_parent: bool,
+        nb_threads: u32,
+    ) {
+        self.update_inner(
+            refresh_kind,
+            nb_cpus,
+            now,
+            refresh_parent,
+            nb_threads,
+            #[cfg(feature = "gpu")]
+            None,
+        );
+    }
+
+    fn update_inner(
+        &mut self,
+        refresh_kind: crate::ProcessRefreshKind,
+        nb_cpus: u64,
+        now: u64,
+        refresh_parent: bool,
+        nb_threads: u32,
+        #[cfg(feature = "gpu")] gpu_query: Option<&mut Option<Query>>,
     ) {
         // A threadless process never exits: it is destroyed once every handle to it is closed, so holding one would keep it alive.
         if nb_threads == 0 {
@@ -97,7 +147,7 @@ impl ProcessInner {
             };
         }
         #[cfg(feature = "gpu")]
-        {
+        if let Some(gpu_query) = gpu_query {
             refresh_gpu(self, refresh_kind, gpu_query);
         }
         self.run_time = now.saturating_sub(self.start_time());
