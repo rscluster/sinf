@@ -5,7 +5,15 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-targets=(i686-unknown-linux-gnu armv7-unknown-linux-gnueabihf arm-unknown-linux-gnueabihf)
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Dwarnings"
+
+targets=(
+    i686-unknown-linux-gnu
+    armv7-unknown-linux-gnueabihf
+    arm-unknown-linux-gnueabihf
+    armv7-unknown-linux-musleabihf
+    arm-unknown-linux-musleabihf
+)
 if [[ -n "${SINF_32BIT_TARGETS:-}" ]]; then
     read -r -a targets <<<"$SINF_32BIT_TARGETS"
 fi
