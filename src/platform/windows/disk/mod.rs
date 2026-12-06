@@ -1,9 +1,10 @@
+mod details;
 mod enumerate;
 mod inner;
 
 use std::ffi::OsString;
 
-use crate::{Disk, DiskKind, DiskRefreshKind, Error as SError};
+use crate::{Disk, DiskIo, DiskKind, DiskRefreshKind, Error as SError};
 
 pub(crate) struct DiskInner {
     type_: DiskKind,
@@ -16,7 +17,12 @@ pub(crate) struct DiskInner {
     available_space: u64,
     is_removable: bool,
     is_read_only: bool,
+    is_optical: bool,
     device_path: Vec<u16>,
+    disk_number: Option<u32>,
+    partition_number: Option<u32>,
+    volume_flags: u32,
+    pub(crate) io: DiskIo,
     old_written_bytes: u64,
     old_read_bytes: u64,
     written_bytes: u64,
@@ -38,7 +44,12 @@ impl Default for DiskInner {
             available_space: 0,
             is_removable: false,
             is_read_only: false,
+            is_optical: false,
             device_path: Vec::new(),
+            disk_number: None,
+            partition_number: None,
+            volume_flags: 0,
+            io: DiskIo::default(),
             old_written_bytes: 0,
             old_read_bytes: 0,
             written_bytes: 0,
@@ -80,4 +91,5 @@ impl DisksInner {
     }
 }
 
+pub(crate) use self::details::{health, mount_options, partitions, partitions_for};
 pub(crate) use self::enumerate::get_list;

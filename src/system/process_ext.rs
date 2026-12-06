@@ -47,70 +47,81 @@ pub struct ProcessNetwork {
 impl Process {
     /// Returns the list of open files and file descriptors.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows. Windows enumerates the
+    /// process's file handles and resolves their paths.
     pub fn open_files_list(&self) -> Option<Vec<PathBuf>> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.open_files_list(),
+            any(target_os = "linux", target_os = "android", windows) => {
+                self.inner.open_files_list()
+            }
             _ => None,
         }
     }
 
     /// Returns the scheduling priority.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows. On Windows this is the raw
+    /// `GetPriorityClass` value.
     pub fn priority(&self) -> Option<i32> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.priority(),
+            any(target_os = "linux", target_os = "android", windows) => self.inner.priority(),
             _ => None,
         }
     }
 
     /// Returns the nice value.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows. Windows has no native nice
+    /// value; it is approximated from the process priority class.
     pub fn nice(&self) -> Option<i32> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.nice(),
+            any(target_os = "linux", target_os = "android", windows) => self.inner.nice(),
             _ => None,
         }
     }
 
     /// Returns the CPUs the process is allowed to run on.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows. On Windows the mask covers the
+    /// current processor group.
     pub fn affinity(&self) -> Option<Vec<usize>> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.affinity(),
+            any(target_os = "linux", target_os = "android", windows) => self.inner.affinity(),
             _ => None,
         }
     }
 
     /// Returns the process I/O counters.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows. Windows exposes the byte
+    /// counters from `GetProcessIoCounters`; syscall counters are zero.
     pub fn io(&self) -> Option<ProcessIo> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.io(),
+            any(target_os = "linux", target_os = "android", windows) => self.inner.io(),
             _ => None,
         }
     }
 
     /// Returns the namespaces of the process.
     ///
-    /// This is only available on Linux and Android.
+    /// This is only available on Linux and Android. Windows has no equivalent
+    /// and returns `None`.
     pub fn namespaces(&self) -> Option<Vec<ProcessNamespace>> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.namespaces(),
+            any(target_os = "linux", target_os = "android", windows) => self.inner.namespaces(),
             _ => None,
         }
     }
 
     /// Returns the security context of the process, for example an AppArmor or SELinux label.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows. Windows reports the token
+    /// integrity level (`Low`, `Medium`, `High`, `System`, ...).
     pub fn security_context(&self) -> Option<String> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.security_context(),
+            any(target_os = "linux", target_os = "android", windows) => {
+                self.inner.security_context()
+            }
             _ => None,
         }
     }
@@ -118,22 +129,23 @@ impl Process {
     /// Returns the inodes of the sockets opened by the process.
     ///
     /// This is only available on Linux and Android. Inodes can be matched with
-    /// `Networks::connections`.
+    /// `Networks::connections`. Windows has no socket inodes and returns `None`.
     pub fn socket_inodes(&self) -> Option<Vec<u64>> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.socket_inodes(),
+            any(target_os = "linux", target_os = "android", windows) => self.inner.socket_inodes(),
             _ => None,
         }
     }
 
     /// Returns TCP traffic accounted to this process.
     ///
-    /// This is only available on Linux and Android. Counters come from
-    /// `TCP_INFO` for the TCP sockets owned by the process; UDP and Unix
-    /// sockets are not included.
+    /// Available on Linux, Android and Windows. Linux/Android counters come
+    /// from `TCP_INFO`; Windows uses TCP extended statistics. On Windows,
+    /// enabling byte collection normally requires administrator privileges;
+    /// `tcp_sockets` is still populated when that fails.
     pub fn network_usage(&self) -> Option<ProcessNetwork> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.network_usage(),
+            any(target_os = "linux", target_os = "android", windows) => self.inner.network_usage(),
             _ => None,
         }
     }

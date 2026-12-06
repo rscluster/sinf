@@ -28,6 +28,13 @@ Riesgos relevantes:
 - Hay tests con datos truncados y basura; DMI, EDID, proc stat y diskstats tienen objetivos de `cargo-fuzz`.
 - En Windows, terminar un proceso usa `TerminateProcess` directamente en lugar
   de lanzar `taskkill.exe`.
+- La enumeración de ficheros abiertos duplica handles con `PROCESS_DUP_HANDLE` y
+  resuelve rutas con `GetFinalPathNameByHandleW`; no solicita privilegios
+  adicionales.
+- Las estadísticas de bytes TCP usan `SetPerTcpConnectionEStats`, que
+  normalmente requiere privilegios de administrador. La librería informa del
+  número de sockets y deja los bytes a cero cuando no puede activar la
+  recolección.
 - GitHub Actions usa `contents: read` por defecto y están fijadas por SHA de commit.
 - Un workflow mensual ejecuta `cargo audit`, `cargo deny` y la suite de seguridad.
 - Dependabot vigila Cargo y GitHub Actions.
@@ -35,9 +42,11 @@ Riesgos relevantes:
 ## Madurez y límites
 
 El inventario hardware está implementado por el backend Linux en Linux y
-Android (con cobertura parcial en Android). El resto de plataformas devuelve
-`Error::Unsupported`. El código FFI necesita revisión y CI específicos por
-plataforma. Las actions se referencian por tag; para entornos
+Android (con cobertura parcial en Android) y por el backend Windows mediante
+SMBIOS, SetupAPI y Win32. El inventario Windows puede exponer seriales, asset
+tags e IDs de monitor; redáctalos antes de registrarlos. macOS, iOS, FreeBSD y
+NetBSD devuelven `Error::Unsupported`. El código FFI necesita revisión y CI
+específicos por plataforma. Las actions se referencian por tag; para entornos
 de alta seguridad ya están fijadas por SHA en este repositorio.
 
 ## Reporte

@@ -231,7 +231,9 @@ follows `total - available`. `Pressure` exposes `avg10`, `avg60`, `avg300` and
 entries.
 
 The extended snapshot is read from `/proc` and `/sys` on Linux and Android.
-Other platforms return the basic totals with zeroed extended fields and empty
+Windows fills the basic totals plus `cached` from `PERFORMANCE_INFORMATION`;
+buffers, shared memory, PSI, NUMA, zram and EDAC remain zero or empty. Other
+platforms return the basic totals with zeroed extended fields and empty
 collections.
 
 ## CPU
@@ -284,9 +286,13 @@ for state in &details.per_cpu {
 Flags, topology, caches, governors, frequency ranges, per-CPU temperatures and
 package power are read from `/proc/cpuinfo` and `/sys` on Linux and Android.
 Per-CPU temperatures are mapped from `coretemp`/PECI labels when the driver
-exposes them; package power uses RAPL or hwmon. Other platforms return the
-per-CPU list built from the basic CPU data, with the remaining extended fields
-empty.
+exposes them; package power uses RAPL or hwmon. Windows reads CPUID flags,
+`GetLogicalProcessorInformationEx` topology/caches, `CallNtPowerInformation`
+frequencies, the active power-scheme name as `governor`, the scheme's throttle
+minimum as `min_frequency_mhz`, and, when available, the ACPI thermal-zone
+temperature. Per-CPU temperature and package power remain `None`. Other
+platforms return the per-CPU list built from the basic CPU data, with the
+remaining extended fields empty.
 
 ## Processes
 
@@ -383,22 +389,31 @@ not exist on the platform; `kill_and_wait()` and `kill_with_and_wait()` return
 `ThreadKind`, `KillError` and `Signal` are public enums; `KillError` implements
 `Display` and `Error`.
 
-Process extras are Linux and Android only:
+Process extras are primarily Linux and Android, with a native Windows subset:
 
-- `open_files_list()` returns `Option<Vec<PathBuf>>`.
-- `priority()` and `nice()` return `Option<i32>`.
-- `affinity()` returns the allowed logical CPUs.
+- `open_files_list()` returns `Option<Vec<PathBuf>>` on Linux/Android and
+  Windows (handle enumeration).
+- `priority()` and `nice()` return `Option<i32>`; Windows returns the raw
+  priority class and an approximate nice value derived from it.
+- `affinity()` returns the allowed logical CPUs; Windows uses the current
+  processor-group mask.
 - `io()` returns `ProcessIo` with `read_bytes`, `write_bytes`,
-  `canceled_write_bytes`, `rchar`, `wchar`, `syscr` and `syscw`.
-- `namespaces()` returns `ProcessNamespace { kind, inode }` entries.
-- `security_context()` returns an AppArmor/SELinux-style label.
-- `socket_inodes()` returns socket inodes that can be matched with
-  `Connection.inode` from `Networks::connections()`.
+  `canceled_write_bytes`, `rchar`, `wchar`, `syscr` and `syscw`. Windows fills
+  the byte counters from `GetProcessIoCounters`.
+- `namespaces()` returns `ProcessNamespace { kind, inode }` entries on
+  Linux/Android; Windows returns `None`.
+- `security_context()` returns an AppArmor/SELinux-style label on Linux/Android
+  and the token integrity level on Windows (`Low`, `Medium`, `High`, ...).
+- `socket_inodes()` returns socket inodes on Linux/Android; Windows returns
+  `None`.
 - `network_usage()` returns `ProcessNetwork { received_bytes,
-  transmitted_bytes, tcp_sockets }`.
+  transmitted_bytes, tcp_sockets }` on Linux/Android and Windows. Windows uses
+  TCP extended statistics; byte collection normally requires administrator
+  privileges, while `tcp_sockets` is populated regardless.
 
-`network_usage()` is **TCP-only**. It reads `TCP_INFO` from the IPv4/IPv6 TCP
-sockets owned by the process; UDP and Unix socket traffic is not included.
+`network_usage()` is **TCP-only**. Linux/Android read `TCP_INFO` from the
+IPv4/IPv6 TCP sockets owned by the process; Windows read TCP extended
+statistics. UDP and Unix socket traffic are not included.
 `transmitted_bytes` is the TCP-acknowledged byte count, not raw wire bytes.
 `tasks()` is available on Linux, Android, Windows, macOS, FreeBSD and NetBSD;
 tasks are disabled unless `with_tasks()` is used. On Linux and Android, tasks
@@ -465,11 +480,15 @@ leaves `network` disabled. `everything()` enables all four. Network mounts
 with hard CIFS/NFS mounts. The `linux-tmpfs` feature includes `tmpfs` mount
 points.
 
-On Linux and Android, `partitions()` returns `Partition` entries with `name`,
-`device`, `parent`, `number`, `start_sector`, `size_bytes`, `read_only`,
+On Linux, Android and Windows, `partitions()` returns `Partition` entries with
+`name`, `device`, `parent`, `number`, `start_sector`, `size_bytes`, `read_only`,
 `mount_point`, `file_system` and `mount_options`. `health()` returns
-`DiskHealth`; `inodes()` returns `InodeUsage`; `mount_options()` returns strings;
-`io()` returns `DiskIo`. Other platforms return empty vectors or `None`.
+`DiskHealth`; `mount_options()` returns strings; `io()` returns `DiskIo`.
+Windows derives partitions from the physical-drive layout, health from
+`IOCTL_STORAGE_QUERY_PROPERTY`, ATA SMART predict-failure data or the NVMe health
+log, and mount options from the volume capability flags. `inodes()` remains
+Linux/Android-only and returns `None` on Windows. Other platforms return empty
+vectors or `None`.
 
 `DiskHealth` combines sysfs data with native SMART reads when possible. Fields
 are `healthy`, `temperature_celsius`, `wear_level_percent`, `power_on_hours`,
@@ -540,16 +559,18 @@ from strings and implements `Display`. `IpNetwork` exposes `addr` and `prefix`,
 parses from `address/prefix` and implements `Display`.
 `InterfaceOperationalState` mirrors RFC 2863 and implements `Display`.
 
-On Linux and Android, `routes()` returns IPv4/IPv6 `Route` entries with
+On Linux, Android and Windows, `routes()` returns IPv4/IPv6 `Route` entries with
 `destination`, `gateway`, `interface`, `metric`, `prefix_length` and `flags`;
 `dns_servers()` reads configured DNS servers, and `connections()` returns open
-TCP, UDP (IPv4 and IPv6) and Unix sockets. `Connection` fields are `protocol`, `local_address`,
-`remote_address`, `state`, `inode` and `uid`. Unix connections use protocol
-`unix`, a socket path or `(unnamed)` as local address, an empty remote address,
-Unix connection states, and `uid: None`. `NetworkData::wireless()` returns
+TCP and UDP (IPv4 and IPv6) sockets. On Linux/Android it also lists Unix sockets.
+`Connection` fields are `protocol`, `local_address`, `remote_address`, `state`,
+`inode` and `uid`. Unix connections use protocol `unix`, a socket path or
+`(unnamed)` as local address, an empty remote address, Unix connection states,
+and `uid: None`. Windows does not expose socket inodes or numeric user IDs, so
+`inode` is `0` and `uid` is `None`. `NetworkData::wireless()` returns
 `WirelessInfo` with `ssid`, `signal_dbm`, `link_quality` and `frequency_mhz`
-through nl80211 or wireless extensions. Other platforms return empty
-collections or `None`.
+through nl80211/wireless extensions on Linux/Android and the WLAN API on Windows.
+Other platforms return empty collections or `None`.
 
 ## Users and groups
 
@@ -725,11 +746,13 @@ keeps the previous one if the reload fails.
 interface is attached over USB; non-network USB devices are not added to the
 list. Wireless interfaces are marked with `is_wireless`.
 
-Hardware inventory is implemented by the Linux backend on Linux and Android.
-On Android many firmware, DMI, EDID and hwmon sources are absent, so the
-inventory is best-effort and often sparse. Other platforms return
-`Error::Unsupported`. Missing permissions or drivers produce empty fields or
-lists, not a hard failure for the whole snapshot.
+Hardware inventory is implemented by the Linux backend on Linux and Android
+and by the Windows backend. On Android many firmware, DMI, EDID and hwmon
+sources are absent, so the inventory is best-effort and often sparse. Windows
+uses SMBIOS, SetupAPI and Win32 and leaves sections empty when the hypervisor
+omits them. macOS, iOS, FreeBSD and NetBSD return `Error::Unsupported`. Missing
+permissions or drivers produce empty fields or lists, not a hard failure for the
+whole snapshot.
 
 ## serde
 
@@ -764,12 +787,12 @@ See [serde support](serde.md) for the stable field names and privacy notes.
 ## Threading
 
 Snapshot types are `Send` and `Sync` on supported targets, but platform-opaque
-state can impose extra bounds. The `multithread` feature enables rayon-backed
-parallel refreshes and parallel collection of extended CPU, network, hardware
-inventory and partition details when the backend exposes independent work and
-the workload is large enough. Small collectors stay sequential to avoid thread
-overhead. The feature does not change the public API. CPU and process usage
-still require at least `MINIMUM_CPU_UPDATE_INTERVAL` between reads.
+state can impose extra bounds. The `multithread` feature enables parallel
+refreshes and parallel collection of extended details when the backend exposes
+independent work and the workload is large enough. All backends use `rayon`,
+including Windows. Small collectors stay sequential to avoid thread overhead. The feature
+does not change the public API. CPU and process usage still require at least
+`MINIMUM_CPU_UPDATE_INTERVAL` between reads.
 
 ## Platform limitations
 
@@ -779,7 +802,7 @@ still require at least `MINIMUM_CPU_UPDATE_INTERVAL` between reads.
 | Android | Yes | Yes | Best effort |
 | Raspberry Pi (Linux) | Yes | Yes | Yes |
 | macOS / iOS | Yes | No; basic values, empty collections or `None` | `Error::Unsupported` |
-| Windows | Yes | No; basic values, empty collections or `None` | `Error::Unsupported` |
+| Windows | Yes | Partial native backend; unsupported fields are empty or `None` | Partial (SMBIOS/SetupAPI/Win32) |
 | FreeBSD / NetBSD | Yes | No; basic values, empty collections or `None` | `Error::Unsupported` |
 
 Additional notes:
@@ -789,10 +812,16 @@ Additional notes:
   extras (partitions, health/SMART, inodes, mount options, I/O), network extras
   (routes, DNS, connections, wireless) and process extras (open file list,
   priority/nice/affinity, I/O, namespaces, security context, socket inodes,
-  TCP network usage) are Linux and Android implementations. Other platforms
-  return basic values, empty collections or `None`.
+  TCP network usage) are Linux and Android implementations. Windows provides a
+  native subset: memory cache, CPU flags/topology/caches/frequency, partitions,
+  SMART health, mount options, disk I/O, routes, DNS, TCP/UDP connections, WLAN,
+  process priority/nice/affinity/I/O and integrity level. Unsupported fields
+  return basic values, empty collections or `None`. macOS, iOS, FreeBSD and
+  NetBSD use the basic fallback.
 - Process `network_usage()` is TCP-only. UDP and Unix socket traffic is not
-  included, even though `Networks::connections()` lists those sockets.
+  included, even though `Networks::connections()` lists those sockets. On
+  Windows, enabling byte collection through `SetPerTcpConnectionEStats` usually
+  requires administrator privileges; `tcp_sockets` is still populated.
 - `Disk::health()` may return sysfs-derived data without root, but native SMART
   fields normally require root or equivalent raw-device access.
 - Network mounts are excluded from the disk list by default. Enabling
@@ -804,6 +833,128 @@ Additional notes:
   process and hardware data is limited.
 - Unsupported targets are rejected at compile time with a clear
   `compile_error!`.
+
+## Windows-specific behavior
+
+Windows has a native backend in `src/platform/windows`. All `unsafe` code and
+Win32/WMI/SetupAPI calls live under `src/platform/windows/ffi/`; the rest of the
+backend only contains parsing and safe mapping.
+
+### Hardware inventory
+
+`Hardware::new()` returns `Ok` on Windows and fills the sections that the OS
+exposes:
+
+- `bios`: SMBIOS type 0 (vendor, version, release date).
+- `board`: SMBIOS type 2. Some hypervisors do not emit type 2, so `board` can
+  be `None` even when the rest of the inventory is available.
+- `chassis`: SMBIOS type 3 (vendor, chassis kind, serial, asset tag).
+- `memory_devices`: installed modules from SMBIOS type 17 (locator, bank,
+  size, speed, configured speed, type, form factor, manufacturer, serial and
+  part number).
+- `pci_devices`: present PnP devices with a `PCI\` hardware ID. The address is
+  formatted as `0000:bus:device.function`, and vendor/device/subsystem/revision
+  are parsed from the hardware ID. `class` is mapped from the Windows device
+  class name when a known mapping exists.
+- `usb_devices`: present PnP devices with a `USB\` hardware ID. VID/PID,
+  manufacturer, product description, serial (when exposed in the hardware ID)
+  and the raw driver key are reported. USB class/speed are not exposed by the
+  generic PnP properties and remain `0`/`None`.
+- `displays`: `EnumDisplayDevicesW` plus its monitor enumeration. The model and
+  PNP manufacturer/product code are read from the monitor ID when available;
+  EDID-only fields such as week, year and physical size remain `None`.
+- `batteries`: `GetSystemPowerStatus`; status and charge percentage are
+  reported when a battery exists.
+- `storage_devices`: physical drives (`\\.\PhysicalDriveN`) with model,
+  serial, firmware, size, removable and rotational flags.
+- `network_devices`: physical interfaces after the same duplicate/virtual
+  filter used by `Networks`, with the WLAN flag from the WLAN API.
+- `sensors`: the ACPI thermal zone read through WMI, when the firmware exposes
+  one. VMs commonly have no ACPI thermal zone.
+
+SMBIOS and SetupAPI access normally do not require elevation. Some fields are
+simply absent in VMs, containers or minimal images; the inventory is still
+returned with empty optional sections.
+
+### System, memory and CPU
+
+`memory_details()` fills `total`, `free`, `available`, `used`, swap and
+`cached`. On Windows `free` is the available physical memory (the standard API
+does not expose a separate free value). `buffers`, `shared`, `slab_reclaimable`,
+PSI, NUMA, zram, EDAC and huge-page counters stay zero, `None` or empty.
+
+`cpu_details()` fills:
+
+- `flags` from CPUID (x86/x86_64);
+- `sockets`, `cores` and `caches` from `GetLogicalProcessorInformationEx`;
+- `per_cpu` with current/max frequency from `CallNtPowerInformation`;
+- `governor` as the active Windows power-scheme name;
+- `min_frequency_mhz` derived from the power scheme's processor throttle
+  minimum percentage;
+- `temperature_celsius` from the ACPI thermal zone when WMI exposes it.
+
+Per-CPU temperature and package power remain `None`: Windows has no standard
+per-core temperature API, and package power requires vendor drivers/RAPL or
+performance counters that are not universally present.
+
+### Disks
+
+`Disk::partitions()` uses the physical-drive layout
+(`IOCTL_DISK_GET_DRIVE_LAYOUT_EX`) and maps each partition to its mounted
+volume (`IOCTL_STORAGE_GET_DEVICE_NUMBER`). Optical drives report no
+partitions. `Disk::health()` uses the storage management status, ATA SMART
+predict-failure data and the NVMe health log when the device supports them.
+`Disk::mount_options()` reports volume capability flags and `Disk::io()` reports
+the `DISK_PERFORMANCE` counters. `Disk::inodes()` returns `None`: Windows has
+no inode table or `statvfs`-style inode counts.
+
+### Network
+
+`Networks::routes()` uses `GetIpForwardTable2`; `dns_servers()` uses
+`GetAdaptersAddresses`; `connections()` uses `GetExtendedTcpTable` and
+`GetExtendedUdpTable` for IPv4/IPv6. Windows does not expose socket inodes or
+numeric UIDs, so `Connection::inode` is `0` and `Connection::uid` is `None`.
+`NetworkData::wireless()` uses the WLAN API (SSID, quality, approximate dBm and
+channel frequency).
+
+### Processes
+
+Windows implements `tasks()`, `open_files_list()`, `priority()`, an approximate
+`nice()`, `affinity()`, `io()` and `security_context()`:
+
+- `open_files_list()` enumerates handles with
+  `NtQuerySystemInformation(SystemExtendedHandleInformation)`, identifies the
+  `File` object type dynamically, duplicates the handles and resolves paths
+  with `GetFinalPathNameByHandleW`.
+- `priority()` is the raw `GetPriorityClass` value; `nice()` is an
+  approximation based on that class.
+- `affinity()` covers the current processor group.
+- `io()` fills the byte counters from `GetProcessIoCounters`; syscall counters
+  are zero.
+- `security_context()` returns the token integrity level (`Low`, `Medium`,
+  `High`, `System`, ...).
+- `network_usage()` uses TCP extended statistics. `tcp_sockets` is populated
+  for the process's TCP sockets. Enabling byte collection through
+  `SetPerTcpConnectionEStats` normally requires administrator privileges; when
+  that fails, the byte counters remain `0`. UDP traffic is not included.
+- `namespaces()` and `socket_inodes()` return `None`; Windows has no Linux-style
+  namespaces or socket inodes.
+
+### Multithreading
+
+`multithread` uses `rayon` on Windows, the same as the Unix backends. Windows
+parallelizes first-refresh process creation, disk volume/partition collection,
+network route/socket-table collection and independent hardware inventory
+sections. Small workloads stay sequential. GPU counters are attached
+sequentially to avoid sharing a single PDH query between workers.
+
+### VM caveats
+
+In a VM, SMBIOS may omit `board` or expose generic names, ACPI may not expose a
+thermal zone, there may be no battery, and per-core temperature/package power
+are unavailable. PCI/USB, storage, memory modules, partitions, routes, sockets
+and process data still work as long as the guest exposes the corresponding
+devices/APIs.
 
 ## Method index
 

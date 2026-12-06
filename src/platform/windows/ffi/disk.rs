@@ -14,9 +14,9 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{
-    DEVICE_SEEK_PENALTY_DESCRIPTOR, DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE,
-    IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR,
-    STORAGE_PROPERTY_QUERY, StorageDeviceProperty, StorageDeviceSeekPenaltyProperty,
+    DEVICE_SEEK_PENALTY_DESCRIPTOR, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery,
+    STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
+    StorageDeviceSeekPenaltyProperty,
 };
 use windows::Win32::System::SystemServices::FILE_READ_ONLY_VOLUME;
 use windows::Win32::System::WindowsProgramming::{
@@ -192,8 +192,8 @@ pub(crate) fn get_drive_size(mount_point: &[u16]) -> Option<(u64, u64)> {
     }
 }
 
-// Returns a tuple of (name, file system, read-only flag).
-pub(crate) fn get_volume_information(volume: &[u16]) -> Option<(OsString, OsString, bool)> {
+// Returns a tuple of (name, file system, read-only flag, volume flags).
+pub(crate) fn get_volume_information(volume: &[u16]) -> Option<(OsString, OsString, bool, u32)> {
     let volume = PCWSTR::from_raw(volume.as_ptr());
     let mut name = [0u16; MAX_PATH as usize + 1];
     let mut file_system = [0u16; 32];
@@ -215,7 +215,7 @@ pub(crate) fn get_volume_information(volume: &[u16]) -> Option<(OsString, OsStri
         let file_system = os_string_from_zero_terminated(&file_system);
         let is_read_only = (flags & FILE_READ_ONLY_VOLUME) != 0;
 
-        Some((name, file_system, is_read_only))
+        Some((name, file_system, is_read_only, flags))
     } else {
         sinf_debug!(
             "Error: GetVolumeInformationW = {:?}",
@@ -259,7 +259,7 @@ pub(crate) fn drive_type(path: &[u16]) -> DriveType {
 pub(crate) fn open_volume(device_path: &[u16]) -> Option<HandleWrapper> {
     HandleWrapper::new_from_file(
         device_path,
-        Default::default(),
+        windows::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ | FILE_SHARE_WRITE,
         Default::default(),
     )
@@ -335,38 +335,6 @@ pub(crate) fn get_disk_kind(handle: &HandleWrapper) -> DiskDeviceKind {
     } else {
         DiskDeviceKind::Unknown
     }
-}
-
-/// Returns the total number of bytes read and written by the volume at the specified device path, as a tuple.
-pub(crate) fn get_disk_io(handle: &HandleWrapper) -> Option<(u64, u64)> {
-    let mut disk_perf = DISK_PERFORMANCE::default();
-    let mut bytes_returned = 0;
-
-    unsafe {
-        // See <https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-ioctl_disk_performance> for reference documentation.
-        DeviceIoControl(
-            handle.raw(),
-            IOCTL_DISK_PERFORMANCE,
-            None, // Must be None per the documentation.
-            0,
-            Some(&mut disk_perf as *mut _ as _),
-            size_of::<DISK_PERFORMANCE>() as u32,
-            Some(&mut bytes_returned),
-            None,
-        )
-    }
-    .inspect_err(|_err| {
-        sinf_debug!(
-            "Error: DeviceIoControl(IOCTL_DISK_PERFORMANCE) = {:?}",
-            _err
-        );
-    })
-    .ok()?;
-
-    Some((
-        disk_perf.BytesRead.try_into().ok()?,
-        disk_perf.BytesWritten.try_into().ok()?,
-    ))
 }
 
 fn os_string_from_zero_terminated(name: &[u16]) -> OsString {

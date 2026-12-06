@@ -20,6 +20,39 @@ fn snapshot(row: &InterfaceRow) -> NetworkSnapshot {
     )
 }
 
+/// Returns the interfaces that survive the same hardware/duplicate filter
+/// used by `Networks`.
+pub(crate) fn hardware_interfaces() -> Vec<(OsString, windows::core::GUID)> {
+    let Some(rows) = interface_rows() else {
+        return Vec::new();
+    };
+
+    let mut groups: HashMap<Vec<u16>, usize> = HashMap::new();
+    let mut indexes = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        if (row.transmit_link_speed == 0 && row.receive_link_speed == 0)
+            || !row.connected
+            || row.physical_address_length == 0
+        {
+            continue;
+        }
+        let count = groups.entry(row.id.clone()).or_insert(0);
+        *count += 1;
+        if *count == 1 {
+            indexes.push((index, row.id.clone()));
+        }
+    }
+
+    indexes
+        .into_iter()
+        .filter(|(_, id)| groups.get(id).is_some_and(|count| *count == 1))
+        .map(|(index, _)| {
+            let row = &rows[index];
+            (row.name.clone(), row.guid)
+        })
+        .collect()
+}
+
 pub(super) fn refresh_from_table(
     interfaces: &mut HashMap<OsString, NetworkData>,
     remove_not_listed_interfaces: bool,

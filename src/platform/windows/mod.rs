@@ -2,11 +2,20 @@
     feature = "component",
     feature = "disk",
     feature = "gpu",
+    feature = "hardware",
     feature = "network",
     feature = "system",
     feature = "user"
 ))]
 pub(crate) mod ffi;
+
+#[cfg(any(
+    feature = "disk",
+    feature = "hardware",
+    feature = "network",
+    feature = "system"
+))]
+mod parallel;
 
 cfg_select! {
     feature = "system" => {
@@ -15,7 +24,7 @@ cfg_select! {
         mod process;
         mod product;
         mod smbios;
-        mod system;
+        pub(crate) mod system;
 
         pub(crate) use self::cpu::CpuInner;
         pub(crate) use self::motherboard::MotherboardInner;
@@ -28,7 +37,7 @@ cfg_select! {
 }
 cfg_select! {
     feature = "disk" => {
-        mod disk;
+        pub(crate) mod disk;
 
         pub(crate) use self::disk::{DiskInner, DisksInner};
     }
@@ -52,7 +61,7 @@ cfg_select! {
 }
 cfg_select! {
     feature = "network" => {
-        mod network;
+        pub(crate) mod network;
 
         pub(crate) use self::network::{NetworkDataInner, NetworksInner};
     }
@@ -107,5 +116,7 @@ mod system;
 mod users;
 
 #[cfg(feature = "hardware")]
-#[path = "../hardware_stub.rs"]
 pub(crate) mod hardware;
+
+#[cfg(all(feature = "hardware", not(feature = "system")))]
+mod smbios;

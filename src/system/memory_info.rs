@@ -175,12 +175,15 @@ pub struct ZramDevice {
 impl System {
     /// Returns detailed memory information.
     ///
-    /// Fields that are not exposed by the platform are zero or empty.
+    /// Fields that are not exposed by the platform are zero or empty. Windows
+    /// fills the basic totals and the system cache; PSI, NUMA, zram, EDAC and
+    /// huge-page counters are not exposed by the standard Win32 API.
     pub fn memory_details(&self) -> MemoryDetails {
         cfg_select! {
             any(target_os = "linux", target_os = "android") => {
                 crate::sys::system::memory_details()
             }
+            windows => crate::sys::system::memory_details(&self.inner),
             _ => MemoryDetails::basic(
                 self.inner.total_memory(),
                 self.inner.free_memory(),
