@@ -104,6 +104,9 @@ pub(crate) fn user_group_ids(name: &CStr, group_id: libc::gid_t) -> Vec<libc::gi
     // macOS and iOS declare `getgrouplist` with `c_int` group IDs, while the
     // rest of the Unix backends use `gid_t`.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    let groups = groups.into_iter().map(|group| group as libc::gid_t).collect();
+    let groups = groups
+        .into_iter()
+        .map(|group| group as libc::gid_t)
+        .collect();
     groups
 }

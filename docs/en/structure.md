@@ -48,7 +48,7 @@ Platform modules are hierarchical and split by responsibility:
 - `freebsd/`, `netbsd/`: domain logic in `disk/`, `network`, `process`,
   `system/`, `cpu`; raw sysctl/kvm/ioctl bindings in `ffi/{disk,network,process,system,utils}.rs`.
 - `linux/`: logic in `cpu/`, `disk/`, `gpu/`, `network/`, `process/`,
-  `system/`, `hardware/`; raw bindings in `ffi/{concurrency,disk,netlink,process,smart,system,wireless}.rs`
+  `system/`, `hardware/`; raw bindings in `ffi/{disk,netlink,process,smart,system,wireless}.rs`
   and `ffi/gpu/`.
 - `windows/`: logic in `component/`, `cpu/`, `disk/` (`details`, `enumerate`,
   `inner`), `gpu/`, `hardware/`, `network/` (`details`, `table`), `process/`
@@ -89,7 +89,7 @@ Platform modules are hierarchical and split by responsibility:
 | Apple process FFI | `src/platform/apple/ffi/process.rs` |
 | macOS platform FFI | `src/platform/apple/macos/ffi/` |
 | macOS parallel process refresh | `src/platform/apple/system/process.rs` |
-| Linux parallel process helper (pending redesign) | `src/platform/linux/ffi/concurrency.rs` |
+| Linux parallel process refresh | `src/platform/linux/process/refresh/mod.rs` |
 | Windows SMBIOS parsing | `src/platform/windows/ffi/smbios/` |
 | PCI vendor IDs | `src/gpu/vendor/ids/` |
 | Error type | `src/support/error.rs` |
@@ -152,9 +152,9 @@ single generic response type.
 
 On Apple, domain modules never import CoreFoundation or IOKit types: disk
 volume metadata is exposed through `VolumeProperties`/`VolumeUrl`, and
-`macos/ffi/` re-exports only plain Rust values. Process refresh under
-`multithread` parallelizes disjoint `&mut Process` entries instead of sharing
-a mutable map; `apple-sandbox` keeps it sequential.
+`macos/ffi/` re-exports only plain Rust values. On Apple and Linux, process
+refresh under `multithread` parallelizes disjoint `&mut Process` entries
+instead of sharing a mutable map; `apple-sandbox` keeps it sequential.
 
 ## Dependency policy
 

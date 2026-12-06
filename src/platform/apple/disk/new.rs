@@ -20,10 +20,7 @@ pub(super) fn new_disk(
     refresh_kind: DiskRefreshKind,
 ) -> Option<Disk> {
     let (total_space, available_space) = if refresh_kind.storage() {
-        (
-            disk_props.total_capacity(),
-            disk_props.available_capacity(),
-        )
+        (disk_props.total_capacity(), disk_props.available_capacity())
     } else {
         (None, None)
     };

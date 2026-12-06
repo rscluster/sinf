@@ -1,5 +1,3 @@
-#[cfg(feature = "system")]
-mod concurrency;
 #[cfg(feature = "disk")]
 mod disk;
 #[cfg(feature = "gpu")]
@@ -15,8 +13,6 @@ mod system;
 #[cfg(feature = "network")]
 pub(crate) mod wireless;
 
-#[cfg(feature = "system")]
-pub(crate) use self::concurrency::SharedMut;
 #[cfg(feature = "disk")]
 pub(super) use self::disk::{statvfs_inodes, statvfs_values};
 #[cfg(all(feature = "system", target_os = "android"))]
