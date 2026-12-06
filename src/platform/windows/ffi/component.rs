@@ -12,9 +12,11 @@ use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
 use windows::Win32::System::Variant::{VARIANT, VariantClear};
 use windows::Win32::System::Wmi::{
     IEnumWbemClassObject, IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY,
-    WBEM_FLAG_NONSYSTEM_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE, WbemLocator,
+    WBEM_FLAG_NONSYSTEM_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WbemLocator,
 };
 use windows::core::w;
+
+const QUERY_TIMEOUT_MS: i32 = 1_000;
 
 macro_rules! bstr {
     ($x:literal) => {{ SysAllocString(w!($x)) }};
@@ -154,11 +156,7 @@ impl Connection {
         let mut obj = [None; 1];
 
         unsafe {
-            let _r = enumerator.Next(
-                WBEM_INFINITE, // Time out
-                obj.as_mut_slice(),
-                &mut nb_returned,
-            );
+            let _r = enumerator.Next(QUERY_TIMEOUT_MS, obj.as_mut_slice(), &mut nb_returned);
 
             if nb_returned == 0 {
                 return None; // Likely caused by insufficient permissions.
