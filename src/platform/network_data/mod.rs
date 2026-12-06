@@ -15,6 +15,7 @@ pub(crate) struct NetworkDataInner {
     pub(crate) transmit_link_speed: Option<u64>,
     pub(crate) receive_link_speed: Option<u64>,
     pub(crate) operational_state: InterfaceOperationalState,
+    #[allow(dead_code)] // Only read by the Linux/Android and Windows backends.
     pub(crate) wireless: Option<WirelessInfo>,
     pub(crate) updated: bool,
 }
@@ -166,6 +167,7 @@ impl NetworkDataInner {
         self.operational_state
     }
 
+    #[allow(dead_code)] // Only called by the Linux/Android and Windows backends.
     pub(crate) fn wireless(&self) -> Option<WirelessInfo> {
         self.wireless.clone()
     }

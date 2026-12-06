@@ -55,30 +55,37 @@ pub struct WirelessInfo {
 impl Networks {
     /// Returns the system routes.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows.
     pub fn routes(&self) -> Vec<Route> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => crate::sys::network::routes(),
+            any(target_os = "linux", target_os = "android", windows) => {
+                crate::sys::network::routes()
+            }
             _ => Vec::new(),
         }
     }
 
     /// Returns the DNS servers configured on the system.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows.
     pub fn dns_servers(&self) -> Vec<IpAddr> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => crate::sys::network::dns_servers(),
+            any(target_os = "linux", target_os = "android", windows) => {
+                crate::sys::network::dns_servers()
+            }
             _ => Vec::new(),
         }
     }
 
     /// Returns the open socket connections.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows. Windows does not expose socket
+    /// inodes or numeric user IDs here, so `inode` is `0` and `uid` is `None`.
     pub fn connections(&self) -> Vec<Connection> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => crate::sys::network::connections(),
+            any(target_os = "linux", target_os = "android", windows) => {
+                crate::sys::network::connections()
+            }
             _ => Vec::new(),
         }
     }
@@ -87,10 +94,10 @@ impl Networks {
 impl NetworkData {
     /// Returns wireless information for this interface, when it is a wireless device.
     ///
-    /// This is only available on Linux and Android.
+    /// Available on Linux, Android and Windows.
     pub fn wireless(&self) -> Option<WirelessInfo> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.wireless(),
+            any(target_os = "linux", target_os = "android", windows) => self.inner.wireless(),
             _ => None,
         }
     }

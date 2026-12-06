@@ -48,12 +48,21 @@ Unsupported targets are rejected at compile time with a clear error.
 - **Raspberry Pi**: cross-compilation is usually faster than building on the
   device. See [CONTRIBUTING.md](../../CONTRIBUTING.md#cross-compilation-raspberry-pi-example).
 - **Hardware inventory** is implemented by the Linux backend on Linux and
-  Android (best effort on Android); other platforms return `Error::Unsupported`
-  or empty fields.
+  Android (best effort on Android) and by the Windows backend (SMBIOS,
+  SetupAPI and Win32). Windows leaves firmware sections empty when the
+  hypervisor omits them. macOS, iOS, FreeBSD and NetBSD return
+  `Error::Unsupported` or empty fields.
 - **Extended system, disk, network and process details** (zram, NUMA, PSI,
   CPU topology, partitions, disk health/SMART, routes, DNS, sockets, wireless,
   namespaces and security labels) are implemented on Linux and Android. Native
-  SMART fields normally require root or equivalent raw-device access. Other
-  platforms return basic values, empty collections or `None`.
-- **Process network usage** is TCP-only and reads `TCP_INFO`; UDP and Unix
-  socket traffic is not included.
+  SMART fields normally require root or equivalent raw-device access. Windows
+  implements a native subset: memory cache, CPU flags/topology/caches/frequency,
+  power-scheme governor/minimum frequency, partitions, disk health/SMART, mount
+  options, I/O counters, routes, DNS, TCP/UDP sockets, wireless (WLAN), process
+  priority/nice/affinity/I/O/open-file list, token integrity level and TCP
+  extended statistics. Unsupported fields return basic values, empty
+  collections or `None`. macOS, iOS, FreeBSD and NetBSD return the basic
+  fallback.
+- **Process network usage** is TCP-only. Linux/Android read `TCP_INFO`; Windows
+  uses TCP extended statistics, where byte collection normally requires
+  administrator privileges. UDP and Unix socket traffic are not included.

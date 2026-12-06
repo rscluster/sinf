@@ -74,6 +74,17 @@ impl ComponentInner {
     }
 }
 
+pub(crate) fn current_temperature() -> Option<f32> {
+    let mut connection = Connection::new()
+        .and_then(|connection| connection.create_instance())
+        .and_then(|connection| connection.connect_server())
+        .and_then(|connection| connection.set_proxy_blanket())
+        .and_then(|connection| connection.exec_query())?;
+    connection
+        .temperature(false)
+        .map(|(temperature, _)| temperature)
+}
+
 pub(crate) struct ComponentsInner {
     pub(crate) components: Vec<Component>,
 }

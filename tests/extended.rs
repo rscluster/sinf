@@ -14,12 +14,18 @@ fn memory_and_cpu_details_do_not_panic() {
     let system = sinf::system::System::new_all().unwrap();
     let memory = system.memory_details();
     assert!(memory.total >= memory.available);
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     assert!(memory.total > 0);
     let cpu = system.cpu_details();
     assert_eq!(cpu.per_cpu.len(), system.cpus().len());
     #[cfg(any(target_os = "linux", target_os = "android"))]
     assert!(!cpu.flags.is_empty());
+    #[cfg(all(windows, any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        assert!(!cpu.flags.is_empty());
+        assert!(!cpu.sockets.is_empty());
+        assert!(!cpu.caches.is_empty());
+    }
 }
 
 #[cfg(feature = "system")]
@@ -40,6 +46,17 @@ fn process_extended_information_does_not_panic() {
     let _ = process.namespaces();
     let _ = process.security_context();
     let _ = process.network_usage();
+
+    #[cfg(windows)]
+    {
+        assert!(process.tasks().is_some_and(|tasks| !tasks.is_empty()));
+        assert!(process.priority().is_some());
+        assert!(process.nice().is_some());
+        assert!(process.affinity().is_some());
+        assert!(process.io().is_some());
+        assert!(process.open_files_list().is_some());
+        assert!(process.security_context().is_some());
+    }
 }
 
 #[cfg(feature = "disk")]
@@ -50,10 +67,16 @@ fn disk_details_do_not_panic() {
         let _ = disk.health();
         let _ = disk.inodes();
         let _ = disk.mount_options();
-        let _ = disk.io();
+        assert!(disk.io().is_some());
         let _ = disk.partitions();
     }
     let _ = disks.partitions();
+
+    #[cfg(windows)]
+    {
+        assert!(!disks.is_empty());
+        assert!(!disks.partitions().is_empty());
+    }
 }
 
 #[cfg(feature = "network")]
@@ -66,4 +89,43 @@ fn network_details_do_not_panic() {
     for data in networks.values() {
         let _ = data.wireless();
     }
+}
+
+#[cfg(all(feature = "system", windows))]
+#[test]
+fn windows_open_files_list_includes_held_file() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let expected = file.path().canonicalize().unwrap();
+    let system = sinf::system::System::new_all().unwrap();
+    let process = system
+        .process(sinf::system::get_current_pid().unwrap())
+        .unwrap();
+    let files = process.open_files_list().expect("open files list");
+    assert!(
+        files
+            .iter()
+            .any(|path| path.canonicalize().ok().as_ref() == Some(&expected)),
+        "held file {expected:?} not found in {files:?}"
+    );
+}
+
+#[cfg(all(feature = "system", windows))]
+#[test]
+fn windows_network_usage_counts_tcp_sockets() {
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut client = std::net::TcpStream::connect(address).unwrap();
+    let (mut server, _) = listener.accept().unwrap();
+    client.write_all(b"ping").unwrap();
+    let mut buffer = [0u8; 4];
+    server.read_exact(&mut buffer).unwrap();
+
+    let system = sinf::system::System::new_all().unwrap();
+    let process = system
+        .process(sinf::system::get_current_pid().unwrap())
+        .unwrap();
+    let usage = process.network_usage().expect("TCP usage");
+    assert!(usage.tcp_sockets >= 2);
 }

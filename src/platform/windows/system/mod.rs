@@ -35,10 +35,15 @@ pub(crate) struct SystemInner {
 }
 
 mod cpu;
+mod cpu_details;
 mod info;
 mod inner;
 mod memory;
+mod memory_details;
 mod process;
+
+pub(crate) use self::cpu_details::cpu_details;
+pub(crate) use self::memory_details::memory_details;
 
 fn get_now() -> u64 {
     SystemTime::now()

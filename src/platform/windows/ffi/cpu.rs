@@ -20,6 +20,30 @@ use windows::core::PCWSTR;
 #[cfg(all(not(target_arch = "x86_64"), not(target_arch = "x86")))]
 use super::system::get_reg_string_value;
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProcessorCoreInfo {
+    pub(crate) cpus: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProcessorPackageInfo {
+    pub(crate) cpus: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProcessorCacheInfo {
+    pub(crate) level: u8,
+    pub(crate) kind: String,
+    pub(crate) size_bytes: u64,
+    pub(crate) shared_cpus: Vec<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProcessorFrequency {
+    pub(crate) current_mhz: u64,
+    pub(crate) max_mhz: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProcessorArchitecture {
     Alpha,
@@ -78,7 +102,7 @@ pub(crate) fn system_info() -> SystemInfo {
 }
 
 // From https://stackoverflow.com/a/43813138: With 64 or fewer logical CPUs installed, the code above works.
-pub(crate) fn get_frequencies(nb_cpus: usize) -> Vec<u64> {
+pub(crate) fn processor_frequencies(nb_cpus: usize) -> Vec<ProcessorFrequency> {
     let size = nb_cpus * mem::size_of::<PROCESSOR_POWER_INFORMATION>();
     let mut infos: Vec<PROCESSOR_POWER_INFORMATION> = Vec::with_capacity(nb_cpus);
 
@@ -95,12 +119,293 @@ pub(crate) fn get_frequencies(nb_cpus: usize) -> Vec<u64> {
             infos.set_len(nb_cpus);
             return infos
                 .into_iter()
-                .map(|i| i.CurrentMhz as u64)
-                .collect::<Vec<_>>();
+                .map(|info| ProcessorFrequency {
+                    current_mhz: info.CurrentMhz as u64,
+                    max_mhz: info.MaxMhz as u64,
+                })
+                .collect();
         }
     }
-    sinf_debug!("get_frequencies: CallNtPowerInformation failed");
-    vec![0; nb_cpus]
+    sinf_debug!("processor_frequencies: CallNtPowerInformation failed");
+    vec![ProcessorFrequency::default(); nb_cpus]
+}
+
+pub(crate) fn get_frequencies(nb_cpus: usize) -> Vec<u64> {
+    processor_frequencies(nb_cpus)
+        .into_iter()
+        .map(|frequency| frequency.current_mhz)
+        .collect()
+}
+
+fn logical_processor_info(
+    relationship: windows::Win32::System::SystemInformation::LOGICAL_PROCESSOR_RELATIONSHIP,
+) -> Option<Vec<u64>> {
+    let mut needed = 0u32;
+    unsafe {
+        let _ = GetLogicalProcessorInformationEx(relationship, None, &mut needed);
+    }
+    if needed == 0 {
+        return None;
+    }
+
+    let mut buffer = vec![0u64; (needed as usize).div_ceil(8)];
+    let mut returned = needed;
+    if unsafe {
+        GetLogicalProcessorInformationEx(
+            relationship,
+            Some(buffer.as_mut_ptr().cast()),
+            &mut returned,
+        )
+    }
+    .is_err()
+    {
+        return None;
+    }
+    Some(buffer)
+}
+
+fn group_mask_to_cpus(group: u16, mask: usize) -> Vec<usize> {
+    let mut cpus = Vec::new();
+    for bit in 0..usize::BITS as usize {
+        if mask & (1usize << bit) != 0 {
+            cpus.push(group as usize * usize::BITS as usize + bit);
+        }
+    }
+    cpus
+}
+
+fn processor_record_cpus(
+    record: &windows::Win32::System::SystemInformation::SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+) -> Vec<usize> {
+    let relationship = unsafe { &record.Anonymous.Processor };
+    let count = relationship.GroupCount.max(1) as usize;
+    let masks = relationship.GroupMask.as_ptr();
+    let mut cpus = Vec::new();
+    for index in 0..count {
+        let affinity = unsafe { *masks.add(index) };
+        cpus.extend(group_mask_to_cpus(affinity.Group, affinity.Mask));
+    }
+    cpus.sort_unstable();
+    cpus.dedup();
+    cpus
+}
+
+pub(crate) fn processor_cores() -> Vec<ProcessorCoreInfo> {
+    use windows::Win32::System::SystemInformation::RelationProcessorCore;
+
+    let Some(buffer) = logical_processor_info(RelationProcessorCore) else {
+        return Vec::new();
+    };
+    let mut cores = Vec::new();
+    let mut offset = 0usize;
+    let limit = buffer.len() * 8;
+    while offset + 8 <= limit {
+        let record = unsafe {
+            &*((buffer.as_ptr() as *const u8).add(offset)
+                as *const windows::Win32::System::SystemInformation::SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)
+        };
+        let size = record.Size as usize;
+        if size < 8 || offset + size > limit {
+            break;
+        }
+        if record.Relationship == RelationProcessorCore {
+            cores.push(ProcessorCoreInfo {
+                cpus: processor_record_cpus(record),
+            });
+        }
+        offset += size;
+    }
+    cores
+}
+
+pub(crate) fn processor_packages() -> Vec<ProcessorPackageInfo> {
+    use windows::Win32::System::SystemInformation::RelationProcessorPackage;
+
+    let Some(buffer) = logical_processor_info(RelationProcessorPackage) else {
+        return Vec::new();
+    };
+    let mut packages = Vec::new();
+    let mut offset = 0usize;
+    let limit = buffer.len() * 8;
+    while offset + 8 <= limit {
+        let record = unsafe {
+            &*((buffer.as_ptr() as *const u8).add(offset)
+                as *const windows::Win32::System::SystemInformation::SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)
+        };
+        let size = record.Size as usize;
+        if size < 8 || offset + size > limit {
+            break;
+        }
+        if record.Relationship == RelationProcessorPackage {
+            packages.push(ProcessorPackageInfo {
+                cpus: processor_record_cpus(record),
+            });
+        }
+        offset += size;
+    }
+    packages
+}
+
+pub(crate) fn processor_caches() -> Vec<ProcessorCacheInfo> {
+    use windows::Win32::System::SystemInformation::{
+        CacheData, CacheInstruction, CacheTrace, CacheUnified, RelationCache,
+    };
+
+    let Some(buffer) = logical_processor_info(RelationCache) else {
+        return Vec::new();
+    };
+    let mut caches = Vec::new();
+    let mut offset = 0usize;
+    let limit = buffer.len() * 8;
+    while offset + 8 <= limit {
+        let record = unsafe {
+            &*((buffer.as_ptr() as *const u8).add(offset)
+                as *const windows::Win32::System::SystemInformation::SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)
+        };
+        let size = record.Size as usize;
+        if size < 8 || offset + size > limit {
+            break;
+        }
+        if record.Relationship == RelationCache {
+            let cache = unsafe { &record.Anonymous.Cache };
+            let count = cache.GroupCount.max(1) as usize;
+            let masks = unsafe { cache.Anonymous.GroupMasks.as_ptr() };
+            let mut cpus = Vec::new();
+            for index in 0..count {
+                let affinity = unsafe { *masks.add(index) };
+                cpus.extend(group_mask_to_cpus(affinity.Group, affinity.Mask));
+            }
+            cpus.sort_unstable();
+            cpus.dedup();
+            caches.push(ProcessorCacheInfo {
+                level: cache.Level,
+                kind: if cache.Type == CacheUnified {
+                    "Unified"
+                } else if cache.Type == CacheInstruction {
+                    "Instruction"
+                } else if cache.Type == CacheData {
+                    "Data"
+                } else if cache.Type == CacheTrace {
+                    "Trace"
+                } else {
+                    "Unknown"
+                }
+                .to_owned(),
+                size_bytes: cache.CacheSize as u64,
+                shared_cpus: cpus,
+            });
+        }
+        offset += size;
+    }
+    caches
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub(crate) fn processor_flags() -> Vec<String> {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::{__cpuid, __cpuid_count};
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::{__cpuid, __cpuid_count};
+
+    fn push(flags: &mut Vec<String>, value: u32, bit: u32, name: &str) {
+        if value & (1 << bit) != 0 {
+            flags.push(name.to_owned());
+        }
+    }
+
+    let mut flags = Vec::new();
+    let max = __cpuid(0);
+    let basic = __cpuid(1);
+    push(&mut flags, basic.edx, 0, "fpu");
+    push(&mut flags, basic.edx, 3, "pse");
+    push(&mut flags, basic.edx, 4, "tsc");
+    push(&mut flags, basic.edx, 5, "msr");
+    push(&mut flags, basic.edx, 6, "pae");
+    push(&mut flags, basic.edx, 8, "cx8");
+    push(&mut flags, basic.edx, 9, "apic");
+    push(&mut flags, basic.edx, 11, "sep");
+    push(&mut flags, basic.edx, 12, "mtrr");
+    push(&mut flags, basic.edx, 13, "pge");
+    push(&mut flags, basic.edx, 15, "cmov");
+    push(&mut flags, basic.edx, 19, "sse");
+    push(&mut flags, basic.edx, 23, "mmx");
+    push(&mut flags, basic.edx, 24, "fxsr");
+    push(&mut flags, basic.edx, 25, "sse2");
+    push(&mut flags, basic.edx, 26, "ss");
+    push(&mut flags, basic.edx, 28, "htt");
+    push(&mut flags, basic.ecx, 0, "sse3");
+    push(&mut flags, basic.ecx, 1, "pclmulqdq");
+    push(&mut flags, basic.ecx, 3, "monitor");
+    push(&mut flags, basic.ecx, 5, "vmx");
+    push(&mut flags, basic.ecx, 9, "ssse3");
+    push(&mut flags, basic.ecx, 12, "fma");
+    push(&mut flags, basic.ecx, 13, "cx16");
+    push(&mut flags, basic.ecx, 19, "sse4_1");
+    push(&mut flags, basic.ecx, 20, "sse4_2");
+    push(&mut flags, basic.ecx, 21, "x2apic");
+    push(&mut flags, basic.ecx, 22, "movbe");
+    push(&mut flags, basic.ecx, 23, "popcnt");
+    push(&mut flags, basic.ecx, 25, "aes");
+    push(&mut flags, basic.ecx, 26, "xsave");
+    push(&mut flags, basic.ecx, 27, "osxsave");
+    push(&mut flags, basic.ecx, 28, "avx");
+    push(&mut flags, basic.ecx, 29, "f16c");
+    push(&mut flags, basic.ecx, 30, "rdrand");
+    push(&mut flags, basic.ecx, 31, "hypervisor");
+
+    if max.eax >= 7 {
+        let leaf7 = __cpuid_count(7, 0);
+        push(&mut flags, leaf7.ebx, 0, "fsgsbase");
+        push(&mut flags, leaf7.ebx, 3, "bmi1");
+        push(&mut flags, leaf7.ebx, 5, "avx2");
+        push(&mut flags, leaf7.ebx, 7, "smep");
+        push(&mut flags, leaf7.ebx, 8, "bmi2");
+        push(&mut flags, leaf7.ebx, 9, "erms");
+        push(&mut flags, leaf7.ebx, 10, "invpcid");
+        push(&mut flags, leaf7.ebx, 18, "rdseed");
+        push(&mut flags, leaf7.ebx, 19, "adx");
+        push(&mut flags, leaf7.ebx, 20, "smap");
+        push(&mut flags, leaf7.ebx, 23, "clflushopt");
+        push(&mut flags, leaf7.ebx, 24, "clwb");
+        push(&mut flags, leaf7.ebx, 29, "sha");
+        push(&mut flags, leaf7.ecx, 0, "prefetchwt1");
+        push(&mut flags, leaf7.ecx, 1, "avx512vbmi");
+        push(&mut flags, leaf7.ecx, 2, "umip");
+        push(&mut flags, leaf7.ecx, 3, "pku");
+        push(&mut flags, leaf7.ecx, 4, "ospke");
+        push(&mut flags, leaf7.ecx, 5, "waitpkg");
+        push(&mut flags, leaf7.ecx, 6, "avx512_vbmi2");
+        push(&mut flags, leaf7.ecx, 8, "gfni");
+        push(&mut flags, leaf7.ecx, 9, "vaes");
+        push(&mut flags, leaf7.ecx, 10, "vpclmulqdq");
+        push(&mut flags, leaf7.ecx, 11, "avx512_vnni");
+        push(&mut flags, leaf7.ecx, 12, "avx512_bitalg");
+        push(&mut flags, leaf7.ecx, 14, "avx512_vpopcntdq");
+        push(&mut flags, leaf7.edx, 2, "avx512_4vnniw");
+        push(&mut flags, leaf7.edx, 3, "avx512_4fmaps");
+        push(&mut flags, leaf7.edx, 4, "fsrm");
+        push(&mut flags, leaf7.edx, 8, "avx512_vp2intersect");
+        push(&mut flags, leaf7.edx, 18, "pconfig");
+        push(&mut flags, leaf7.edx, 22, "amx_bf16");
+        push(&mut flags, leaf7.edx, 24, "amx_tile");
+        push(&mut flags, leaf7.edx, 25, "amx_int8");
+    }
+
+    let extended_max = __cpuid(0x8000_0000);
+    if extended_max.eax >= 0x8000_0001 {
+        let extended = __cpuid(0x8000_0001);
+        push(&mut flags, extended.edx, 29, "lm");
+        push(&mut flags, extended.ecx, 0, "lahf_lm");
+        push(&mut flags, extended.ecx, 5, "lzcnt");
+        push(&mut flags, extended.ecx, 6, "sse4a");
+        push(&mut flags, extended.ecx, 8, "3dnowprefetch");
+    }
+    flags
+}
+
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+pub(crate) fn processor_flags() -> Vec<String> {
+    Vec::new()
 }
 
 pub(crate) fn physical_core_count() -> Option<usize> {

@@ -19,6 +19,7 @@ pub struct CpuDetails {
 }
 
 impl CpuDetails {
+    #[allow(dead_code)]
     pub(crate) fn from_cpus(cpus: &[Cpu]) -> Self {
         Self {
             per_cpu: cpus
@@ -94,11 +95,15 @@ impl System {
     /// Returns detailed CPU information.
     ///
     /// Fields that are not exposed by the platform are empty or `None`.
+    /// Windows fills CPUID flags, topology, caches, frequency, the active
+    /// power-scheme name as `governor`, and the ACPI thermal-zone temperature
+    /// when available. Per-CPU temperature and package power stay `None`.
     pub fn cpu_details(&self) -> CpuDetails {
         cfg_select! {
             any(target_os = "linux", target_os = "android") => {
                 crate::sys::system::cpu_details(self.inner.cpus())
             }
+            windows => crate::sys::system::cpu_details(self.inner.cpus()),
             _ => CpuDetails::from_cpus(self.inner.cpus()),
         }
     }

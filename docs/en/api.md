@@ -59,10 +59,12 @@ correlated `UsbNetworkInfo` (vendor/product/serial) without adding non-network
 USB devices to the list.
 
 Hardware inventory is implemented by the Linux backend on Linux and Android
-through sysfs/procfs; Android support is best effort because DMI, EDID and
-hwmon sources are often absent. Other platforms return `Error::Unsupported`.
-Missing permissions or drivers produce empty fields or lists, not hard
-failures.
+through sysfs/procfs, and by the Windows backend through SMBIOS, SetupAPI and
+Win32. Android support is best effort because DMI, EDID and hwmon sources are
+often absent. Windows leaves firmware sections empty when the hypervisor omits
+them (for example, `board` when SMBIOS type 2 is missing). macOS, iOS, FreeBSD
+and NetBSD return `Error::Unsupported`. Missing permissions or drivers produce
+empty fields or lists, not hard failures.
 
 ## System
 
@@ -98,11 +100,15 @@ operations. Tasks (threads) are excluded by default; enable them with
 
 On Linux and Android, `Process` also exposes `open_files_list`, `priority`,
 `nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`
-and `network_usage`. `network_usage` is TCP-only: it reads `TCP_INFO` from the
-process's TCP sockets, so UDP and Unix socket traffic is not included. `tasks`
-is available on Linux, Android, Windows, macOS, FreeBSD and NetBSD.
-`thread_kind` is only meaningful on Linux and Android, where tasks are exposed
-as thread processes.
+and `network_usage`. Windows implements `open_files_list` (handle enumeration),
+`priority`, an approximate `nice`, `affinity`, `io`, `security_context` (token
+integrity level) and `network_usage`; `namespaces` and `socket_inodes` return
+`None`. `network_usage` is TCP-only: Linux/Android read `TCP_INFO`; Windows uses
+TCP extended statistics, where enabling byte collection normally requires
+administrator privileges (`tcp_sockets` is still populated). UDP and Unix
+socket traffic are not included. `tasks` is available on Linux, Android,
+Windows, macOS, FreeBSD and NetBSD. `thread_kind` is only meaningful on Linux
+and Android, where tasks are exposed as thread processes.
 
 Refresh kinds select what is refreshed. Start at `nothing` and add only what is
 needed; `everything` refreshes all supported fields.
@@ -114,7 +120,9 @@ page cache, shared memory, reclaimable slab, huge pages, pressure stall
 information, NUMA nodes, zram devices and EDAC memory modules.
 
 This extended snapshot is read from `/proc` and `/sys` on Linux and Android.
-Other platforms return the basic totals and empty extended collections.
+Windows fills the basic totals and `cached` from `PERFORMANCE_INFORMATION`; the
+remaining extended fields stay zero or empty. Other platforms return the basic
+totals and empty extended collections.
 
 ### Extended CPU information
 
@@ -124,9 +132,11 @@ power.
 
 The extended snapshot is read from `/proc/cpuinfo` and `/sys` on Linux and
 Android. Per-CPU temperatures are mapped from `coretemp`/PECI labels when the
-driver exposes them; package power uses RAPL or hwmon. Other platforms return
-the per-CPU list built from the basic CPU data with the remaining extended
-fields empty.
+driver exposes them; package power uses RAPL or hwmon. Windows reads CPUID,
+`GetLogicalProcessorInformationEx` and `CallNtPowerInformation`, and optionally
+the ACPI thermal-zone temperature; governors, per-CPU temperature and package
+power remain `None`. Other platforms return the per-CPU list built from the
+basic CPU data with the remaining extended fields empty.
 
 ## Collections
 
@@ -159,14 +169,16 @@ for disk in &disks {
 mounts are excluded by default; enabling `network` can hang on Linux with hard
 CIFS/NFS mounts.
 
-On Linux and Android, `Disk::partitions`, `Disk::health`, `Disk::inodes`,
+On Linux, Android and Windows, `Disk::partitions`, `Disk::health`,
 `Disk::mount_options` and `Disk::io` add partition lists, health and identity
-data, inode usage, mount options and full block-device I/O counters.
-`Disks::partitions()` returns all partitions. `Disk::health` combines sysfs
-data with native SMART reads (NVMe Get Log Page or ATA SMART READ DATA) when
-permissions allow. SMART reads normally require root or equivalent raw-device
-access; without it, only the sysfs-derived fields are filled. These methods
-return empty values or `None` on other platforms.
+data, mount options and full block-device I/O counters. `Disks::partitions()`
+returns all partitions. `Disk::health` combines sysfs data with native SMART
+reads (NVMe Get Log Page or ATA SMART READ DATA) when permissions allow; Windows
+uses `IOCTL_STORAGE_QUERY_PROPERTY`, ATA SMART predict-failure data or the NVMe
+health log. SMART reads normally require root or equivalent raw-device access;
+without it, only the sysfs-derived fields are filled. `Disk::inodes` remains a
+Linux/Android-only field. These methods return empty values or `None` on other
+platforms.
 
 ## Network
 
@@ -179,11 +191,13 @@ two refreshes; total counters (`total_received`, ...) are accumulated.
 `MacAddr` and `IpNetwork` parse from strings and implement `Display`.
 `InterfaceOperationalState` mirrors the RFC 2863 interface states.
 
-On Linux and Android, `Networks::routes`, `Networks::dns_servers` and
-`Networks::connections` expose IPv4/IPv6 routes, configured DNS servers and
-open TCP, UDP (IPv4 and IPv6) and Unix sockets. `NetworkData::wireless` returns SSID, signal,
-quality and frequency through nl80211 or wireless extensions. Other platforms
-return empty collections or `None`.
+On Linux, Android and Windows, `Networks::routes`, `Networks::dns_servers` and
+`Networks::connections` expose IPv4/IPv6 routes, configured DNS servers and open
+TCP/UDP sockets; Linux/Android also list Unix sockets. `NetworkData::wireless`
+returns SSID, signal, quality and frequency through nl80211/wireless extensions
+on Linux/Android and the WLAN API on Windows. Windows has no socket inodes or
+numeric UIDs, so `inode` is `0` and `uid` is `None`. Other platforms return
+empty collections or `None`.
 
 ## Users and groups
 
@@ -217,11 +231,12 @@ the stable field names, identifier representation and privacy notes.
 
 Snapshot types are `Send` and `Sync` on the supported targets, but platform
 opaque state can impose extra bounds. The `multithread` feature enables parallel
-refreshes with `rayon`; otherwise refreshes run sequentially. The feature also
-parallelizes extended CPU, network, hardware inventory and partition collection
-when the backend exposes independent work and the workload is large enough;
-small collectors stay sequential to avoid thread overhead. CPU and process
-usage require at least `MINIMUM_CPU_UPDATE_INTERVAL` between reads.
+refreshes with `rayon` on every backend, including Windows. Otherwise refreshes
+run sequentially. The feature also parallelizes extended CPU, network, hardware
+inventory and partition collection when the backend exposes independent work and
+the workload is large enough; small collectors stay sequential to avoid thread
+overhead. CPU and process usage require at least `MINIMUM_CPU_UPDATE_INTERVAL`
+between reads.
 
 ## Platform support
 

@@ -69,10 +69,12 @@ Los backends grandes están divididos por responsabilidad:
   `kenv` o `process`.
 - `linux/`: `cpu/{wrapper,values,inner,frequency,topology}`,
   `system/{cpu,memory,process,state,info_methods}`.
-- `windows/`: `cpu/{query,topology,vendor}`, `disk/{device,enumerate,inner,volume}`,
-  `ffi/smbios/{table,types}`, `gpu/{adapter,devices,pdh}`,
-  `network/{data,state,table}`, `process/{accessors,lifecycle,params/{cmdline,env,paths,read}}`,
-  `system/{cpu,info,memory,process,registry}`, `users/{groups}`.
+- `windows/`: `cpu/{mod,topology}`, `disk/{details,enumerate,inner}`,
+  `ffi/{disk_details,handles,network_details,power,tcp_stats,wireless}`,
+  `ffi/smbios/{table,types}`, `gpu`, `hardware/`, `network/{details,table}`,
+  `process/{accessors,extra,gpu,inner,lifecycle,params,tasks}`,
+  `system/{cpu,cpu_details,info,inner,memory,memory_details,process}`,
+  `users/{groups}`, y el helper `parallel` basado en rayon de Windows.
 - `platform/network_data/`: contadores y snapshots compartidos por todos los backends.
 - Dominios de API: `disk/{drive,disks,kind}`, `component/{sensor,components}`, `user/{account,group,users,groups}`.
 - `support/`: `error.rs`, `debug/` (por dominio), `macros`, `utils`, `serde`,

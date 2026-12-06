@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Native Windows extended information:
+  - memory cache/commit details in `MemoryDetails`;
+  - CPUID flags, sockets/cores, caches, per-CPU frequencies, active
+    power-scheme governor and minimum frequency in `CpuDetails`;
+  - disk partitions, ATA/NVMe SMART health, mount options and full I/O counters;
+  - IPv4/IPv6 routes, DNS servers, TCP/UDP connections and WLAN details;
+  - process priority, approximate nice value, affinity mask, I/O counters,
+    token integrity level, open-file list and TCP extended statistics.
+- Windows hardware inventory through SMBIOS (BIOS/board/chassis/RAM), SetupAPI
+  (PCI/USB), `EnumDisplayDevices`, `GetSystemPowerStatus`, physical drives,
+  network interfaces and ACPI thermal zones.
+- Windows `multithread` uses `rayon` like the Unix backends. It parallelizes
+  first-refresh process creation, disk volume/partition collection, network
+  route/socket-table collection and independent hardware sections.
+- Tests for Windows SMART/health parsing, network address/port conversion, WLAN
+  channel mapping, mount flags, SMBIOS memory parsing, PCI/USB IDs, display PNP
+  IDs, parallel helpers and the extended Windows API paths.
+
+### Fixed
+
+- Windows process command lines now use `UNICODE_STRING.Length` instead of
+  reading until a NUL terminator, which corrupted the last argument.
+- Windows process refresh now drops entries whose final exit code is already
+  available, avoiding stale processes returned by Toolhelp snapshots.
+- Windows `Process::wait` waits with `PROCESS_SYNCHRONIZE` even when the stored
+  process handle is unavailable.
+- `test_cmd` and `test_wait_child` are stable on Windows.
+- SMBIOS parsing now skips the `RawSMBIOSData` header returned by
+  `GetSystemFirmwareTable`, fixing BIOS/board/chassis/RAM extraction.
+- SMBIOS type 2 parsing accepts the shorter board structure used by some
+  firmwares.
+- Windows Clippy `-D warnings` cleanups.
+
 ## [v0.1.1] - 2026-12-05
 
 ### Added

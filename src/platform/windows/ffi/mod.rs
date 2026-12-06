@@ -4,26 +4,38 @@ pub(crate) mod component;
 pub(crate) mod cpu;
 #[cfg(feature = "disk")]
 pub(crate) mod disk;
+#[cfg(feature = "disk")]
+pub(crate) mod disk_details;
 #[cfg(feature = "gpu")]
 pub(crate) mod gpu;
 #[cfg(any(feature = "disk", feature = "system"))]
 mod handle;
+#[cfg(feature = "system")]
+pub(crate) mod handles;
 #[cfg(feature = "network")]
 pub(crate) mod network;
+#[cfg(feature = "network")]
+pub(crate) mod network_details;
+#[cfg(feature = "system")]
+pub(crate) mod power;
 #[cfg(feature = "system")]
 pub(crate) mod process;
 #[cfg(any(feature = "user", feature = "system"))]
 pub(crate) mod sid;
-#[cfg(feature = "system")]
+#[cfg(any(feature = "system", feature = "hardware"))]
 mod smbios;
 #[cfg(feature = "system")]
 pub(crate) mod system;
+#[cfg(feature = "system")]
+pub(crate) mod tcp_stats;
 #[cfg(feature = "user")]
 pub(crate) mod user;
+#[cfg(feature = "network")]
+pub(crate) mod wireless;
 
 #[cfg(any(feature = "disk", feature = "system"))]
 pub(crate) use self::handle::HandleWrapper;
-#[cfg(feature = "system")]
+#[cfg(any(feature = "system", feature = "hardware"))]
 pub(crate) use self::smbios::*;
 
 #[cfg(any(feature = "user", feature = "system"))]

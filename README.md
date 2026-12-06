@@ -32,7 +32,7 @@
 - **Modular by domain**: enable only the features you need.
 - **Safe public API**: public modules use `#![forbid(unsafe_code)]`; OS access stays behind safe platform wrappers.
 - **Direct reads**: uses `procfs`/`sysfs`, Win32, IOKit and BSD syscalls. On Linux the default build depends only on `libc`; platform crates are used only on their targets.
-- **Hardware inventory on Linux**: BIOS/SMBIOS, RAM modules, PCI, USB, batteries, sensors, displays and storage.
+- **Hardware inventory**: BIOS/SMBIOS, RAM modules, PCI, USB, batteries, sensors, displays and storage on Linux, Android and Windows.
 - **Checked**: cross-platform CI, fuzzing, `cargo audit` and `cargo deny`.
 
 ## Supported platforms
@@ -46,7 +46,8 @@
 | Other targets | Rejected at compile time with a clear error |
 
 Hardware inventory is implemented by the Linux backend on Linux and Android
-(best effort on Android); other platforms return `Error::Unsupported` for the
+(best effort on Android), and by the Windows backend using SMBIOS, SetupAPI and
+Win32 APIs. macOS, iOS, FreeBSD and NetBSD return `Error::Unsupported` for the
 `hardware` module. Minimum supported Rust version: **1.95**.
 
 ## Documentation
@@ -74,8 +75,12 @@ sinf = "0.1"
 
 Default features: `system`, `disk`, `component`, `gpu`, `network`, `user`, `hardware`.
 Extra features: `serde`, `multithread`, `apple-sandbox`, `linux-tmpfs` and `debug`.
-Extended system, disk, network and process detail methods are implemented on Linux
-and Android; other platforms return basic values, empty collections or `None`.
+Extended system, disk, network and process detail methods are implemented on
+Linux and Android, with a native subset on Windows (memory cache, CPU topology/
+caches/flags/frequency, partitions, SMART health, routes, DNS, sockets, wireless,
+process priority/affinity/I/O/integrity, open-file list and TCP statistics).
+Windows hardware inventory uses SMBIOS, SetupAPI and Win32. Unsupported fields
+return basic values, empty collections or `None`.
 
 ## Quick start
 
@@ -105,7 +110,7 @@ the [system guide](https://github.com/rscluster/sinf/blob/main/docs/snippets/sys
 | `user` | yes | Local users and groups |
 | `hardware` | yes | Firmware, PCI, USB, batteries, sensors, displays and storage |
 | `serde` | no | Serialization/deserialization of supported types |
-| `multithread` | no | Parallel refresh and detail collection with `rayon` |
+| `multithread` | no | Parallel refresh and detail collection with `rayon` on all backends |
 
 ## Quality and security
 
