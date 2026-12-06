@@ -70,6 +70,7 @@ impl<'a> WrapMap<'a> {
         Self(UnsafeCell::new(processes))
     }
 
+    #[allow(clippy::mut_from_ref)]
     pub(crate) fn get_mut(&self) -> &mut HashMap<Pid, Process> {
         // Safety: the FFI boundary guarantees that the map is only accessed from one thread at a
         // time.
