@@ -44,8 +44,8 @@ jobs:
         with:
           toolchain: nightly
           components: clippy
-      - run: cargo clippy --all-targets --features serde -- -D warnings
-      - run: cargo clippy --all-targets --features multithread -- -D warnings
+      - run: cargo clippy --all-targets --features serde --locked -- -D warnings
+      - run: cargo clippy --all-targets --features multithread --locked -- -D warnings
 
   check:
     name: Check ${{ matrix.toolchain }} / ${{ matrix.triple.target }}
@@ -88,114 +88,114 @@ jobs:
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --locked
       - name: Check debug feature
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --features=debug
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --features=debug --locked
       - name: Check debug feature
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug --locked
       - name: Check serde feature
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --features=serde
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --features=serde --locked
       - name: Check serde feature
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=serde
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=serde --locked
       - name: Check debug/serde feature (system)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,system
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,system --locked
       - name: Check debug/serde feature (disk)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,disk
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,disk --locked
       - name: Check debug/serde feature (component)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,component
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,component --locked
       - name: Check debug/serde feature (network)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,network
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,network --locked
       - name: Check debug/serde feature (user)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,user
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,user --locked
       - name: Check debug/serde feature (gpu)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: rustc
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,gpu
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features=debug,serde,gpu --locked
       - name: Check without multithreading
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --locked
       - name: Check features (system)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features system
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features system --locked
       - name: Check features (disk)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features disk
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features disk --locked
       - name: Check features (component)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features component
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features component --locked
       - name: Check features (network)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features network
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features network --locked
       - name: Check features (user)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features user
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features user --locked
       - name: Check features (gpu)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features gpu
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features gpu --locked
       - name: Check features (hardware)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features hardware
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features hardware --locked
       - name: Check (Apple app store restrictions)
         if: contains(matrix.triple.target, 'apple')
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --features apple-sandbox --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml
+          args: --features apple-sandbox --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --locked
       - name: Check without multithreading (Apple app store restrictions)
         if: contains(matrix.triple.target, 'apple')
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --features apple-sandbox --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features
+          args: --features apple-sandbox --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --locked
       - name: Check features (system with Apple app store restrictions)
         uses: ClementTsang/cargo-action@2438cc5f3ba4e971289fffca2a00dedea6911f14 # v0.0.7
         with:
           command: check
-          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features system,apple-sandbox
+          args: --target=${{ matrix.triple.target }} --manifest-path=Cargo.toml --no-default-features --features system,apple-sandbox --locked
   tests:
     needs: [check]
     name: Test ${{ matrix.os }} (rust ${{matrix.toolchain}})
@@ -217,69 +217,69 @@ jobs:
         with:
           toolchain: ${{ matrix.toolchain }}
       - name: Check docs
-        run: cargo rustdoc -- -Z unstable-options --generate-link-to-definition
+        run: cargo rustdoc --locked -- -Z unstable-options --generate-link-to-definition
         if: matrix.toolchain == 'nightly'
       - name: Check docs with serde
-        run: cargo rustdoc --features serde -- -Z unstable-options --generate-link-to-definition
+        run: cargo rustdoc --features serde --locked -- -Z unstable-options --generate-link-to-definition
         if: matrix.toolchain == 'nightly'
       - name: Execute tests (not mac)
-        run: cargo test
+        run: cargo test --locked
         if: matrix.os != 'macos-latest'
         env:
           RUST_BACKTRACE: full
       - name: Execute tests (not mac, multithread feature)
-        run: cargo test --features multithread
+        run: cargo test --locked --features multithread
         if: matrix.os != 'macos-latest'
         env:
           RUST_BACKTRACE: full
       - name: Execute tests (mac)
-        run: cargo test -- --test-threads 1
+        run: cargo test --locked -- --test-threads 1
         if: matrix.os == 'macos-latest'
         env:
           RUST_BACKTRACE: full
           APPLE_CI: 1 # FIXME: remove this once CI mac tests are fixed
       - name: Execute tests (mac, multithread feature)
-        run: cargo test --features multithread -- --test-threads 1
+        run: cargo test --locked --features multithread -- --test-threads 1
         if: matrix.os == 'macos-latest'
         env:
           RUST_BACKTRACE: full
           APPLE_CI: 1 # FIXME: remove this once CI mac tests are fixed
       - name: Execute tests (not mac, no features)
-        run: cargo test --no-default-features
+        run: cargo test --locked --no-default-features
         if: matrix.os != 'macos-latest'
         env:
           RUST_BACKTRACE: full
       - name: Execute tests (mac, no features)
-        run: cargo test --no-default-features -- --test-threads 1
+        run: cargo test --locked --no-default-features -- --test-threads 1
         if: matrix.os == 'macos-latest'
         env:
           RUST_BACKTRACE: full
           APPLE_CI: 1 # FIXME: remove this once CI mac tests are fixed
       - name: Check serde feature
         run: |
-          cargo check --features serde
-          cargo test --features serde --doc
+          cargo check --features serde --locked
+          cargo test --locked --features serde --doc
         env:
           RUST_BACKTRACE: full
       - name: Execute tests (not mac, serde feature)
-        run: cargo test --features serde
+        run: cargo test --locked --features serde
         if: matrix.os != 'macos-latest'
         env:
           RUST_BACKTRACE: full
       - name: Execute tests (mac, serde feature)
-        run: cargo test --features serde -- --test-threads 1
+        run: cargo test --locked --features serde -- --test-threads 1
         if: matrix.os == 'macos-latest'
         env:
           RUST_BACKTRACE: full
           APPLE_CI: 1
       - name: Compile tests without default features (serde)
-        run: cargo test --no-default-features --features serde --no-run
+        run: cargo test --locked --no-default-features --features serde --no-run
         if: matrix.os != 'macos-latest'
       - name: Check all targets and features
-        run: cargo check --all-targets --all-features
+        run: cargo check --all-targets --all-features --locked
         if: matrix.os == 'ubuntu-latest'
       - name: Check docs warnings
-        run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --features serde
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --features serde --locked
         if: matrix.os == 'ubuntu-latest'
       - name: Package crate
         run: cargo package --locked
