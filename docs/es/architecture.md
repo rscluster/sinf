@@ -104,12 +104,13 @@ Cada backend implementa el mismo conjunto de dominios:
 - `VolumeUrl` posee el `CFURL` retenido dentro de la capa FFI. Las claves IOKit
   de disco y las propiedades de IOPlatform viven en
   `platform/apple/macos/ffi/` y `platform/apple/ffi/io_kit.rs`.
-- Con `multithread`, el refresco de procesos actualiza las entradas existentes
-  mediante referencias `&mut Process` disjuntas recogidas del mapa y crea los
-  procesos nuevos sin tocar el mapa. Ningún worker recibe un `&mut HashMap`
-  compartido. `apple-sandbox` mantiene el refresco de procesos secuencial.
-- Se eliminó `platform/apple/ffi/concurrency.rs`. Linux conserva su propio
-  helper `platform/linux/ffi/concurrency.rs` pendiente de un rediseño separado.
+- Con `multithread`, el refresco de procesos de macOS y Linux actualiza las
+  entradas existentes mediante referencias `&mut Process` disjuntas recogidas
+  del mapa y crea los procesos nuevos sin tocar el mapa. Ningún worker recibe un
+  `&mut HashMap` compartido. `apple-sandbox` mantiene el refresco de procesos
+  secuencial.
+- Se eliminaron los helpers `platform/apple/ffi/concurrency.rs` y
+  `platform/linux/ffi/concurrency.rs`.
 
 ## Features
 

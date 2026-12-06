@@ -38,16 +38,18 @@ impl SystemInner {
         }
 
         #[allow(clippy::type_complexity)]
-        let (filter, filter_callback): (&[Pid], &(dyn Fn(Pid, &[Pid]) -> bool + Sync + Send)) =
-            match processes_to_update {
-                ProcessesToUpdate::All => (&[], &empty_filter),
-                ProcessesToUpdate::Some(pids_to_refresh) => {
-                    if pids_to_refresh.is_empty() {
-                        return 0;
-                    }
-                    (pids_to_refresh, &real_filter)
+        let (filter, filter_callback): (
+            &[Pid],
+            &(dyn Fn(Pid, &[Pid]) -> bool + Sync + Send),
+        ) = match processes_to_update {
+            ProcessesToUpdate::All => (&[], &empty_filter),
+            ProcessesToUpdate::Some(pids_to_refresh) => {
+                if pids_to_refresh.is_empty() {
+                    return 0;
                 }
-            };
+                (pids_to_refresh, &real_filter)
+            }
+        };
 
         let mut requested_set = HashSet::with_capacity(pids.len());
         let requested: Vec<Pid> = pids

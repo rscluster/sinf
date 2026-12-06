@@ -3,7 +3,6 @@ use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{DirEntry, read_dir};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(feature = "gpu")]
 use std::time::Instant;
 
@@ -17,7 +16,7 @@ use crate::{
 };
 
 use super::inner::{set_time, update_process_disk_activity};
-use super::{ProcDir, ProcIndex, ProcessBuffers, ProcessInner, SharedMut};
+use super::{ProcDir, ProcIndex, ProcessBuffers, ProcessInner};
 
 pub(super) struct ProcAndTasks {
     pid: Pid,
@@ -26,24 +25,6 @@ pub(super) struct ProcAndTasks {
     tasks: Option<HashSet<Pid>>,
     is_thread: bool,
     ids: Option<Ids>,
-}
-
-#[cfg(feature = "multithread")]
-#[inline]
-pub(super) fn iter<T>(val: T) -> rayon::iter::IterBridge<T>
-where
-    T: rayon::iter::ParallelBridge,
-{
-    val.par_bridge()
-}
-
-#[cfg(not(feature = "multithread"))]
-#[inline]
-pub(super) fn iter<T>(val: T) -> T
-where
-    T: Iterator,
-{
-    val
 }
 
 /// Reads the whole `/proc` folder.
@@ -56,81 +37,162 @@ pub(crate) fn refresh_procs(
     refresh_kind: ProcessRefreshKind,
 ) -> usize {
     #[cfg(feature = "multithread")]
-    use rayon::iter::ParallelIterator;
+    use rayon::prelude::*;
 
-    let nb_updated = AtomicUsize::new(0);
     #[cfg(feature = "gpu")]
     let now = Instant::now();
-    let mut buffers = ProcessBuffers::new();
 
     // This code visits processes listed in `/proc` and tasks listed in `/proc/[PID]/task`.
-    let procs = {
-        let pid_iter: Box<dyn Iterator<Item = (PathBuf, Pid)> + Send> = match processes_to_update {
-            ProcessesToUpdate::All => match read_dir(proc_path) {
-                Ok(proc_entries) => Box::new(proc_entries.filter_map(filter_pid_entries)),
-                Err(_err) => {
-                    sinf_debug!("Failed to read folder {proc_path:?}: {_err:?}");
-                    return 0;
-                }
-            },
-            ProcessesToUpdate::Some(pids) => Box::new(
-                pids.iter()
-                    .map(|pid| (proc_path.join(pid.to_string()), *pid)),
-            ),
-        };
+    let pid_list = match processes_to_update {
+        ProcessesToUpdate::All => match read_dir(proc_path) {
+            Ok(proc_entries) => proc_entries
+                .filter_map(filter_pid_entries)
+                .collect::<Vec<_>>(),
+            Err(_err) => {
+                sinf_debug!("Failed to read folder {proc_path:?}: {_err:?}");
+                return 0;
+            }
+        },
+        ProcessesToUpdate::Some(pids) => pids
+            .iter()
+            .map(|pid| (proc_path.join(pid.to_string()), *pid))
+            .collect(),
+    };
 
-        let proc_list = SharedMut::new(proc_list);
+    let get_procs = |buffers: &mut ProcessBuffers, (path, pid): (PathBuf, Pid)| {
+        get_proc_and_tasks(path, pid, refresh_kind, processes_to_update, buffers)
+    };
 
-        let get_process_data = |buffers: &mut ProcessBuffers, e: ProcAndTasks| {
-            let proc_list = proc_list.get();
-            let new_process = _get_process_data(
-                &e.path,
-                proc_list,
-                e.pid,
-                e.is_thread,
-                e.parent_pid,
+    // Each rayon job receives its own buffers.
+    #[cfg(feature = "multithread")]
+    let entries = pid_list
+        .into_par_iter()
+        .map_init(ProcessBuffers::new, get_procs)
+        .flatten()
+        .collect::<Vec<_>>();
+    #[cfg(not(feature = "multithread"))]
+    let entries = {
+        let mut buffers = ProcessBuffers::new();
+        pid_list
+            .into_iter()
+            .flat_map(|entry| get_procs(&mut buffers, entry))
+            .collect::<Vec<_>>()
+    };
+
+    // A PID must only be handled once: the same map entry cannot be updated from two jobs.
+    let mut entries_by_pid = HashMap::with_capacity(entries.len());
+    for entry in entries {
+        entries_by_pid.insert(entry.pid, entry);
+    }
+
+    // Only existing entries are updated in parallel through disjoint `&mut Process`
+    // references. New processes are created without touching the map and inserted
+    // once every job has finished.
+    let existing_pids = entries_by_pid
+        .keys()
+        .copied()
+        .filter(|pid| proc_list.contains_key(pid))
+        .collect::<HashSet<_>>();
+    let mut existing = Vec::with_capacity(existing_pids.len());
+    if !existing_pids.is_empty() {
+        // `values_mut()` yields disjoint `&mut Process` references.
+        let processes = proc_list
+            .values_mut()
+            .filter(|process| existing_pids.contains(&process.pid()))
+            .collect::<Vec<_>>();
+        for process in processes {
+            if let Some(entry) = entries_by_pid.remove(&process.pid()) {
+                existing.push((entry, process));
+            }
+        }
+    }
+    let new_entries = entries_by_pid.into_values().collect::<Vec<_>>();
+
+    #[cfg(feature = "multithread")]
+    let updated_existing = existing
+        .into_par_iter()
+        .map_init(ProcessBuffers::new, |buffers, (entry, process)| {
+            update_process(
+                entry,
+                process,
                 uptime,
                 info,
                 refresh_kind,
-                e.tasks,
-                e.ids,
                 buffers,
                 #[cfg(feature = "gpu")]
                 now,
             )
-            .ok()?;
-            nb_updated.fetch_add(1, Ordering::Relaxed);
-            new_process
-        };
-        let get_procs = |buffers: &mut ProcessBuffers, (path, pid): (PathBuf, Pid)| {
-            get_proc_and_tasks(path, pid, refresh_kind, processes_to_update, buffers)
-        };
-
-        // Each rayon job receives its own buffers.
-        #[cfg(feature = "multithread")]
-        let procs = iter(pid_iter)
-            .map_init(ProcessBuffers::new, get_procs)
-            .flatten()
-            .map_init(ProcessBuffers::new, get_process_data)
-            .flatten();
-        #[cfg(not(feature = "multithread"))]
-        let procs = {
-            let mut procs_buffers = ProcessBuffers::new();
-            let buffers = &mut buffers;
-            iter(pid_iter)
-                .flat_map(move |e| get_procs(&mut procs_buffers, e))
-                .filter_map(move |e| get_process_data(buffers, e))
-        };
-        procs.collect::<Vec<_>>()
+        })
+        .filter(|updated| *updated)
+        .count();
+    #[cfg(not(feature = "multithread"))]
+    let updated_existing = {
+        let mut buffers = ProcessBuffers::new();
+        existing
+            .into_iter()
+            .filter_map(|(entry, process)| {
+                update_process(
+                    entry,
+                    process,
+                    uptime,
+                    info,
+                    refresh_kind,
+                    &mut buffers,
+                    #[cfg(feature = "gpu")]
+                    now,
+                )
+                .then_some(())
+            })
+            .count()
     };
-    for proc_ in procs {
-        proc_list.insert(proc_.pid(), proc_);
+
+    #[cfg(feature = "multithread")]
+    let new_processes = new_entries
+        .into_par_iter()
+        .map_init(ProcessBuffers::new, |buffers, entry| {
+            create_process(
+                entry,
+                uptime,
+                info,
+                refresh_kind,
+                buffers,
+                #[cfg(feature = "gpu")]
+                now,
+            )
+            .ok()
+        })
+        .flatten()
+        .collect::<Vec<_>>();
+    #[cfg(not(feature = "multithread"))]
+    let new_processes = {
+        let mut buffers = ProcessBuffers::new();
+        new_entries
+            .into_iter()
+            .filter_map(|entry| {
+                create_process(
+                    entry,
+                    uptime,
+                    info,
+                    refresh_kind,
+                    &mut buffers,
+                    #[cfg(feature = "gpu")]
+                    now,
+                )
+                .ok()
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let nb_updated = updated_existing + new_processes.len();
+    for process in new_processes {
+        proc_list.insert(process.pid(), process);
     }
     #[cfg(feature = "gpu")]
     if refresh_kind.gpu_usage() || refresh_kind.gpu_memory() {
+        let mut buffers = ProcessBuffers::new();
         super::gpu::update_threads_gpu_info(proc_list, refresh_kind, now, &mut buffers);
     }
-    nb_updated.into_inner()
+    nb_updated
 }
 
 pub(super) fn filter_pid_entries(
@@ -246,4 +308,4 @@ pub(super) use self::parse::parse_ascii_checked_u64;
 #[cfg(any(test, all(feature = "fuzzing", target_os = "linux")))]
 pub(super) use self::parse::split_content;
 pub(super) use self::parse::{Parts, parse_ascii_checked_usize, parse_stat_file};
-use self::update::_get_process_data;
+use self::update::{create_process, update_process};

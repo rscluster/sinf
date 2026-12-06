@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use super::refresh::parse_ascii_checked_u64;
-use super::{GpuInfo, ProcDir, ProcessBuffers, SharedMut};
+use super::{GpuInfo, ProcDir, ProcessBuffers};
 use crate::sys::ffi::process::{self as process_ffi, Dir};
 use crate::{Pid, Process, ProcessRefreshKind};
 
@@ -21,9 +21,23 @@ pub(super) fn update_threads_gpu_info(
     now: Instant,
     buffers: &mut ProcessBuffers,
 ) {
-    // As in `refresh_procs`, `proc_list` must be accessed from two places at once.
-    let proc_list = SharedMut::new(proc_list);
-    for p in proc_list.get().values_mut() {
+    // Snapshot the parent information first so that the map is never mutably borrowed
+    // twice at the same time.
+    let parent_gpu = proc_list
+        .iter()
+        .filter(|(_, process)| process.inner.updated)
+        .map(|(pid, process)| {
+            (
+                *pid,
+                (
+                    process.inner.gpu_info.gpu_usage,
+                    process.inner.gpu_info.memory,
+                ),
+            )
+        })
+        .collect::<HashMap<Pid, (Option<f32>, Option<u64>)>>();
+
+    for p in proc_list.values_mut() {
         let p = &mut p.inner;
         if !p.updated || !p.gpu_info.share_parent_fd_table {
             continue;
@@ -31,14 +45,7 @@ pub(super) fn update_threads_gpu_info(
         let parent_info = p
             .parent
             .filter(|parent| *parent != p.pid)
-            .and_then(|parent| proc_list.get().get(&parent))
-            .filter(|parent| parent.inner.updated)
-            .map(|parent| {
-                (
-                    parent.inner.gpu_info.gpu_usage,
-                    parent.inner.gpu_info.memory,
-                )
-            });
+            .and_then(|parent| parent_gpu.get(&parent).copied());
         let gpu_info = &mut p.gpu_info;
         if let Some((gpu_usage, memory)) = parent_info {
             if refresh_kind.gpu_usage() {

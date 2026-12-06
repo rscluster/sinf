@@ -70,7 +70,7 @@ The rustdoc API is available at <https://docs.rs/sinf>.
 
 ```toml
 [dependencies]
-sinf = "0.1"
+sinf = "0.1.1"
 ```
 
 Default features: `system`, `disk`, `component`, `gpu`, `network`, `user`, `hardware`.

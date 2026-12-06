@@ -1,6 +1,6 @@
 [package]
 name = "sinf"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["Xscriptor <x@xscriptor.com>"]
 description = "Library for obtaining in-depth system information at both the hardware and software levels"
 repository = "https://github.com/rscluster/sinf"

@@ -1,7 +1,7 @@
 # Changelog
 
 
-## [v0.1.1] - 2026-12-05
+## [v0.1.1] - 2026-12-06
 All notable changes to this project will be documented in this file.
 
 
@@ -73,6 +73,8 @@ All notable changes to this project will be documented in this file.
   newer.
 - Tests for SMART log/attribute parsing, meminfo/huge pages, hardware network
   fixtures and extended no-panic integration paths.
+- `scripts/check-linux.sh`, `scripts/check-linux-32.sh` and
+  `scripts/check-windows.ps1` local CI helpers.
 
 ### Changed
 
@@ -103,11 +105,11 @@ All notable changes to this project will be documented in this file.
   property dictionaries are encapsulated by `VolumeKey`/`VolumeProperties` in
   `platform/apple/ffi/disk.rs`, IOKit serial/UUID lookups moved to
   `macos/ffi/system.rs`, and `disk/properties.rs` was removed.
-- macOS `multithread` process refresh now partitions existing and new PIDs:
-  existing entries are updated in parallel through disjoint `&mut Process`
-  references collected from the map, and new processes are created without
-  touching the map. The Apple `ffi/concurrency.rs` `UnsafeCell` helper was
-  removed; Linux keeps its own helper pending a separate redesign.
+- macOS and Linux `multithread` process refresh now partition existing and new
+  PIDs: existing entries are updated in parallel through disjoint
+  `&mut Process` references collected from the map, and new processes are
+  created without touching the map. The Apple and Linux
+  `ffi/concurrency.rs` `UnsafeCell` helpers were removed.
   `apple-sandbox` keeps process refresh sequential.
 
 ### Fixed
@@ -147,6 +149,11 @@ All notable changes to this project will be documented in this file.
 - SMBIOS type 2 parsing accepts the shorter board structure used by some
   firmwares.
 - Windows Clippy `-D warnings` cleanups.
+- Removed the `/tmp/sinf/model` fallback from Linux product-name detection;
+  only kernel-managed DMI and device-tree paths are read.
+- Linux 32-bit builds now compile: the `sg_io_hdr` size assertion follows the
+  target pointer width.
+- Linux `multithread` process refresh no longer aliases a shared process map.
 
 ### Security
 
@@ -159,9 +166,9 @@ All notable changes to this project will be documented in this file.
 - Apple FFI hardening: CoreFoundation values are type-checked before
   conversion, NULL dictionary keys are rejected, device names are
   NUL-terminated, and process/group buffers are length-checked and capped.
-- macOS parallel process refresh no longer aliases `&mut HashMap`; workers
-  receive disjoint `&mut Process` entries, removing the previous unsound
-  `UnsafeCell` pattern.
+- macOS and Linux parallel process refresh no longer alias `&mut HashMap`;
+  workers receive disjoint `&mut Process` entries, removing the previous
+  unsound `UnsafeCell` pattern.
 
 ### Documentation
 

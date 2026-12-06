@@ -58,6 +58,7 @@ pub(crate) fn wait_process(pid: crate::Pid) -> Option<std::process::ExitStatus> 
 }
 
 #[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn set_errno(value: libc::c_int) {
     unsafe {
         let errno = crate::platform::unix::libc_errno();

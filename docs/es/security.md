@@ -26,9 +26,10 @@ Riesgos relevantes:
   `ffi/`, omite claves/valores ausentes, rechaza claves NULL y comprueba el tipo
   antes de convertir. Los nombres de dispositivo se terminan en NUL antes de
   `IOBSDNameMatching`.
-- El parseo de procesos de macOS lee el buffer `vip_path` completo, limita los
-  argumentos de proceso y los buffers de grupos, y refresca procesos sobre
-  entradas `&mut Process` disjuntas en vez de compartir un mapa mutable.
+- El parseo de procesos de macOS lee el buffer `vip_path` completo y limita los
+  argumentos de proceso y los buffers de grupos. macOS y Linux refrescan
+  procesos sobre entradas `&mut Process` disjuntas en vez de compartir un mapa
+  mutable.
 - El parser de redes rechaza prefijos fuera del rango IPv4/IPv6, también vía
   serde.
 - Las tablas DMI y las entradas EDID tienen límite de tamaño antes de parsear.
