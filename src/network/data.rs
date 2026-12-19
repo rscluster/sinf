@@ -1,4 +1,4 @@
-use crate::{InterfaceOperationalState, IpNetwork, MacAddr, NetworkDataInner};
+use crate::{InterfaceOperationalState, IpNetwork, LinkDuplex, MacAddr, NetworkDataInner};
 
 /// Reports received and transmitted byte and packet volumes.
 pub struct NetworkData {
@@ -94,5 +94,75 @@ impl NetworkData {
     /// Returns the operational state of the interface.
     pub fn operational_state(&self) -> InterfaceOperationalState {
         self.inner.operational_state()
+    }
+
+    /// Returns the duplex mode of the link, when the platform reports it.
+    ///
+    /// Available on Linux and Android.
+    pub fn duplex(&self) -> Option<LinkDuplex> {
+        self.inner.duplex()
+    }
+
+    /// Returns whether the link has carrier, when the platform reports it.
+    ///
+    /// Available on Linux and Android.
+    pub fn carrier(&self) -> Option<bool> {
+        self.inner.carrier()
+    }
+
+    /// Returns the number of carrier state changes, when the platform reports it.
+    ///
+    /// Available on Linux and Android.
+    pub fn carrier_changes(&self) -> Option<u64> {
+        self.inner.carrier_changes()
+    }
+
+    /// Returns the number of received packets dropped by the interface.
+    ///
+    /// Available on Linux and Android.
+    pub fn rx_dropped(&self) -> u64 {
+        self.inner.rx_dropped()
+    }
+
+    /// Returns the number of transmitted packets dropped by the interface.
+    ///
+    /// Available on Linux and Android.
+    pub fn tx_dropped(&self) -> u64 {
+        self.inner.tx_dropped()
+    }
+
+    /// Returns the number of received multicast packets.
+    ///
+    /// Available on Linux and Android.
+    pub fn rx_multicast(&self) -> u64 {
+        self.inner.rx_multicast()
+    }
+
+    /// Returns the number of transmitted multicast packets.
+    ///
+    /// Available on Linux and Android.
+    pub fn tx_multicast(&self) -> u64 {
+        self.inner.tx_multicast()
+    }
+
+    /// Returns the number of collisions.
+    ///
+    /// Available on Linux and Android.
+    pub fn collisions(&self) -> u64 {
+        self.inner.collisions()
+    }
+
+    /// Returns the number of receive FIFO errors.
+    ///
+    /// Available on Linux and Android.
+    pub fn rx_fifo_errors(&self) -> u64 {
+        self.inner.rx_fifo_errors()
+    }
+
+    /// Returns the number of transmit FIFO errors.
+    ///
+    /// Available on Linux and Android.
+    pub fn tx_fifo_errors(&self) -> u64 {
+        self.inner.tx_fifo_errors()
     }
 }

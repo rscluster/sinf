@@ -22,6 +22,7 @@ mod memory;
 mod memory_details;
 mod process;
 mod state;
+mod virtualization;
 
 pub(crate) use self::cpu_details::cpu_details;
 use self::info::InfoType;
@@ -33,6 +34,7 @@ use self::info::read_table;
 use self::info::system_info_as_list;
 pub(crate) use self::memory_details::memory_details;
 pub(crate) use self::state::SystemInfo;
+pub(crate) use self::virtualization::virtualization;
 
 #[cfg(test)]
 mod tests;

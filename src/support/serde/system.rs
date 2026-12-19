@@ -16,9 +16,9 @@ impl Serialize for crate::Process {
         S: Serializer,
     {
         #[cfg(feature = "gpu")]
-        let len = 29;
+        let len = 39;
         #[cfg(not(feature = "gpu"))]
-        let len = 27;
+        let len = 37;
 
         let mut state = serializer.serialize_struct("Process", len)?;
         state.serialize_field("name", &self.name().to_string_lossy())?;
@@ -48,6 +48,16 @@ impl Serialize for crate::Process {
         state.serialize_field("exists", &self.exists())?;
         state.serialize_field("open_files", &self.open_files())?;
         state.serialize_field("open_files_limit", &self.open_files_limit())?;
+        state.serialize_field("limits", &self.limits())?;
+        state.serialize_field("capabilities", &self.capabilities())?;
+        state.serialize_field("seccomp_mode", &self.seccomp_mode())?;
+        state.serialize_field("no_new_privs", &self.no_new_privs())?;
+        state.serialize_field("oom_score", &self.oom_score())?;
+        state.serialize_field("oom_score_adj", &self.oom_score_adj())?;
+        state.serialize_field("supplementary_groups", &self.supplementary_groups())?;
+        state.serialize_field("thread_count", &self.thread_count())?;
+        state.serialize_field("cgroup_path", &self.cgroup_path())?;
+        state.serialize_field("cgroup", &self.cgroup())?;
         #[cfg(feature = "gpu")]
         {
             state.serialize_field("gpu_usage", &self.gpu_usage())?;
@@ -83,7 +93,7 @@ impl Serialize for crate::System {
         serialize_struct!(
             serializer,
             "System",
-            24,
+            26,
             "global_cpu_usage" => self.global_cpu_usage(),
             "cpus" => self.cpus(),
             "physical_core_count" => Self::physical_core_count().ok(),
@@ -108,6 +118,8 @@ impl Serialize for crate::System {
             "cpu_arch" => Self::cpu_arch(),
             "open_files_limit" => Self::open_files_limit().ok(),
             "cgroup_limits" => self.cgroup_limits(),
+            "cgroup_details" => self.cgroup_details(),
+            "virtualization" => Self::virtualization(),
         )
     }
 }

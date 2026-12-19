@@ -94,5 +94,11 @@ pub(crate) fn cpu_details(cpus: &[Cpu]) -> CpuDetails {
         per_cpu,
         temperature_celsius,
         power_watts: None,
+        vendor_id: None,
+        model_name: None,
+        family: None,
+        model: None,
+        stepping: None,
+        microcode: None,
     }
 }

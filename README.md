@@ -32,7 +32,7 @@
 - **Modular by domain**: enable only the features you need.
 - **Safe public API**: public modules use `#![forbid(unsafe_code)]`; OS access stays behind safe platform wrappers.
 - **Direct reads**: uses `procfs`/`sysfs`, Win32, IOKit and BSD syscalls. On Linux the default build depends only on `libc`; platform crates are used only on their targets.
-- **Hardware inventory**: BIOS/SMBIOS, RAM modules, PCI, USB, batteries, sensors, displays and storage on Linux, Android and Windows.
+- **Hardware inventory**: BIOS/SMBIOS (including empty memory slots), RAM modules, PCI/PCIe link details, USB, power supplies (batteries, UPS, mains), hwmon sensors, displays and storage on Linux, Android and Windows.
 - **Checked**: cross-platform CI, fuzzing, `cargo audit` and `cargo deny`.
 
 ## Supported platforms
@@ -49,6 +49,27 @@ Hardware inventory is implemented by the Linux backend on Linux and Android
 (best effort on Android), and by the Windows backend using SMBIOS, SetupAPI and
 Win32 APIs. macOS, iOS, FreeBSD and NetBSD return `Error::Unsupported` for the
 `hardware` module. Minimum supported Rust version: **1.95**.
+
+### Extended coverage and limits
+
+New detail methods are implemented per platform using direct OS interfaces. When
+a platform, kernel interface or permission does not expose a value, the field is
+`None`, `0` or an empty collection; the library does not synthesize values.
+
+| Area | Linux / Android | Windows | macOS / iOS / FreeBSD / NetBSD |
+|---|---|---|---|
+| Power supplies (`Hardware::power_supplies`) | All `/sys/class/power_supply` entries: battery, UPS, mains, USB and wireless, with online/present, capacity, energy, charge, power, voltage, current, time remaining, cycles and temperature | AC mains status and system battery from `GetSystemPowerStatus`; UPS and detailed battery fields are `None` | `hardware` module returns `Error::Unsupported` |
+| hwmon sensors (`Hardware::sensors`) | Temperature, fan, voltage, current, power, humidity, cumulative energy and read-only PWM (0-255), including `min`/`max`/`critical` thresholds and `alarm` | ACPI thermal zone temperature only; new threshold fields are `None` | `hardware` module returns `Error::Unsupported` |
+| Network link details (`NetworkData`) | `duplex`, `carrier`, `carrier_changes`, dropped/multicast/collision and FIFO error counters from `/sys/class/net`; existing link speeds | Existing speed/state/traffic fields; the new Linux sysfs fields are `None`/`0` | Existing backend fields; the new Linux sysfs fields are `None`/`0` |
+| Neighbours (`Networks::neighbors`) | IPv4/IPv6 neighbour table through netlink `RTM_GETNEIGH`, with an IPv4 `/proc/net/arp` fallback | Empty | Empty |
+| Process details (`Process`) | `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`, `cgroup_path` and `cgroup` from `/proc/<pid>` | `None` | `None` |
+| Cgroup details (`System::cgroup_details`, `Process::cgroup`) | Cgroup v2 complete (controllers, memory, CPU, pids, I/O, pressure); cgroup v1 best effort for memory, CPU and pids; v1 I/O accounting is not parsed | `None` | `None` |
+| Inventory extras | SMBIOS memory slots with `is_populated`, PCIe current/max link speed and width, NUMA node, IOMMU group, CPU vendor/model/family/stepping/microcode | SMBIOS memory slots with `is_populated`; PCIe link and CPU identity extras are `None` | `hardware` module returns `Error::Unsupported` |
+| Virtualization (`System::virtualization`) | Best-effort hypervisor detection from DMI strings and container detection from marker files and cgroup paths; no external commands, daemons or sockets | `None` fields | `None` fields |
+
+Autonegotiation is deliberately not reported: Linux `/sys/class/net` does not
+expose it and this library does not issue ethtool ioctls. PWM sensor values are
+read-only; the library never writes to hwmon or power-supply controls.
 
 ## Documentation
 
@@ -79,8 +100,10 @@ Extended system, disk, network and process detail methods are implemented on
 Linux and Android, with a native subset on Windows (memory cache, CPU topology/
 caches/flags/frequency, partitions, SMART health, routes, DNS, sockets, wireless,
 process priority/affinity/I/O/integrity, open-file list and TCP statistics).
-Windows hardware inventory uses SMBIOS, SetupAPI and Win32. Unsupported fields
-return basic values, empty collections or `None`.
+Windows hardware inventory uses SMBIOS, SetupAPI and Win32. The new power supply,
+hwmon, network, process, cgroup, PCIe and virtualization details follow the
+platform matrix above. Unsupported fields return basic values, empty collections
+or `None`.
 
 ## Quick start
 
@@ -102,13 +125,13 @@ the [system guide](https://github.com/rscluster/sinf/blob/main/docs/snippets/sys
 
 | Feature | Default | Adds |
 |---|---|---|
-| `system` | yes | System, CPU, memory, processes, topology, pressure and process details |
+| `system` | yes | System, CPU identity/details, memory, processes (limits, capabilities, cgroups), topology, pressure and virtualization |
 | `disk` | yes | Disks, mounts, partitions, health, inodes and I/O |
 | `component` | yes | Temperature and component sensors |
 | `gpu` | yes | GPU identity, usage and memory |
-| `network` | yes | Interfaces, addresses, traffic, routes, DNS, sockets and wireless |
+| `network` | yes | Interfaces, addresses, traffic, link details, ARP/NDP neighbours, routes, DNS, sockets and wireless |
 | `user` | yes | Local users and groups |
-| `hardware` | yes | Firmware, PCI, USB, batteries, sensors, displays and storage |
+| `hardware` | yes | Firmware, SMBIOS memory slots, PCI/PCIe, USB, power supplies, hwmon sensors, displays and storage |
 | `serde` | no | Serialization/deserialization of supported types |
 | `multithread` | no | Parallel refresh and detail collection with `rayon` on all backends |
 
@@ -117,7 +140,7 @@ the [system guide](https://github.com/rscluster/sinf/blob/main/docs/snippets/sys
 - Public API modules forbid `unsafe`.
 - OS access is isolated behind platform/FFI wrappers.
 - DMI, EDID, `/proc/<pid>/stat` and `/proc/diskstats` parsers have fuzz targets.
-- Monthly dependency and supply-chain checks.
+- Security workflow runs on every push/PR to `main` and monthly: `cargo audit`, `cargo deny`, security tests and fuzzing.
 - CI runs on Linux, Windows, macOS, iOS simulator, FreeBSD and NetBSD.
 
 See [SECURITY.md](https://github.com/rscluster/sinf/blob/main/SECURITY.md) for reporting and scope.

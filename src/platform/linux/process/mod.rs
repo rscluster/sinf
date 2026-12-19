@@ -151,6 +151,7 @@ impl<'a> ProcDir<'a> {
     }
 }
 
+mod details;
 mod extra;
 #[cfg(feature = "gpu")]
 mod gpu;

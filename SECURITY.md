@@ -42,4 +42,4 @@ Out of scope:
 - Linux `/proc` reads use `O_NOFOLLOW`.
 - Windows process termination uses `TerminateProcess`, not `taskkill.exe`.
 - GitHub Actions use least-privilege `contents: read` permissions and are pinned by commit SHA.
-- `cargo audit` and `cargo deny` run monthly; Dependabot tracks Cargo and Action updates.
+- `cargo audit --deny warnings` and `cargo deny check advisories bans licenses sources` run on every push and pull request to `main` and monthly, auditing the committed `Cargo.lock` as-is, alongside the security tests and fuzz job. Dependabot tracks Cargo and GitHub Actions updates (targeting `dev`).

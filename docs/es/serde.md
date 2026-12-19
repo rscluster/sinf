@@ -33,7 +33,13 @@ if let Ok(mut sys) = System::new_all() {
 - `Disk` expone `kind`, `id`, `name`, `file_system`, `mount_point`,
   `total_space`, `available_space`, `is_removable`, `is_read_only` y `usage`.
 - `Process` incluye el entorno, ejecutable, directorio de trabajo y ruta raíz
-  cuando están disponibles.
+  cuando están disponibles, además de los campos extendidos de límites,
+  capabilities, seccomp, OOM, grupos suplementarios, hilos y cgroup (null si no
+  están disponibles).
+- `System` incluye `cgroup_details` y `virtualization` además de los campos de
+  sistema y límites de cgroup.
+- `NetworkData` incluye los detalles de enlace y contadores extendidos (null o 0
+  si no están disponibles).
 
 `Process`, `Disk`, `NetworkData`, `User`, `Component`, `Gpu` y el resto de
 snapshots en vivo son solo de serialización: contienen estado opaco de la
@@ -43,9 +49,8 @@ plataforma y no implementan `Deserialize`.
 
 Estos tipos de valor implementan `Serialize` y `Deserialize`:
 
-`MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `PCI`, `DiskKind`, `Signal`,
-`ProcessStatus`, `ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage`, `Route`, `Connection`, `WirelessInfo`, `MemoryDetails`, `CpuDetails`,
-`CGroupLimits`, `Hardware` y los tipos del inventario hardware.
+`MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `LinkDuplex`, `Neighbor`, `NeighborState`,
+`PCI`, `DiskKind`, `Signal`, `ProcessStatus`, `ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `ProcessLimit`, `ProcessLimits`, `ProcessCapabilities`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage`, `Route`, `Connection`, `WirelessInfo`, `MemoryDetails`, `CpuDetails`, `CGroupLimits`, `CGroupDetails`, `CGroupMemory`, `CGroupCpu`, `CGroupPids`, `CGroupIo`, `VirtualizationInfo`, `Hardware`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind` y el resto de tipos del inventario hardware.
 
 ## Privacidad
 

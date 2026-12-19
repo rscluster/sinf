@@ -5,14 +5,17 @@ use super::CGroupMounts;
 use super::CGroupPath;
 use super::cgroup_base_for_path;
 use super::decode_mountinfo_path;
+use super::details_for_process;
 use super::limits_for_process;
 use super::limits_for_process_with_context;
 use super::parse_cgroup_mounts;
 use super::parse_cgroup_path;
+use super::preferred_cgroup_path;
 use super::read_table;
 use super::read_table_key;
 use super::v1_limits;
 use super::v2_limits;
+use crate::{CGroupCpu, CGroupIo, CGroupMemory, CGroupPids};
 use std::collections::HashMap;
 use std::fs::{create_dir_all, write};
 use std::io::Write;
@@ -739,4 +742,259 @@ fn test_parse_cgroup_path_missing_memory_controller() {
         parse_cgroup_path("12:cpuset:/\n10:cpu:/"),
         CGroupPath::default()
     );
+}
+
+fn write_cgroup_dir(path: &Path, files: &[(&str, &str)]) {
+    create_dir_all(path).unwrap();
+    for (name, content) in files {
+        write(path.join(name), content).unwrap();
+    }
+}
+
+#[test]
+fn test_preferred_cgroup_path() {
+    assert_eq!(
+        preferred_cgroup_path("0::/system.slice/service.scope\n11:memory:/old\n"),
+        Some("/system.slice/service.scope".to_owned())
+    );
+    assert_eq!(
+        preferred_cgroup_path("11:memory:/memory.slice/service.scope\n"),
+        Some("/memory.slice/service.scope".to_owned())
+    );
+    assert_eq!(preferred_cgroup_path("0::/\n"), Some("/".to_owned()));
+    assert_eq!(preferred_cgroup_path("12:cpuset:/\n"), None);
+}
+
+#[test]
+fn test_v2_details_full_fixture() {
+    let root = tempdir().unwrap();
+    let mount = root.path().join("unified");
+    let child = mount.join("kubepods/pod/container");
+    write_cgroup_dir(
+        &child,
+        &[
+            ("cgroup.controllers", "cpu memory pids io\n"),
+            ("memory.max", "1073741824\n"),
+            ("memory.current", "1048576\n"),
+            ("memory.swap.max", "max\n"),
+            ("memory.swap.current", "2048\n"),
+            ("memory.stat", "anon 512\nfile 100\n"),
+            ("cpu.weight", "100\n"),
+            ("cpu.max", "max 100000\n"),
+            ("cpu.stat", "usage_usec 123456\n"),
+            ("pids.current", "7\n"),
+            ("pids.max", "max\n"),
+            (
+                "io.stat",
+                "8:0 rbytes=100 wbytes=200 rios=3 wios=4\n\
+                 8:1 rbytes=50 wbytes=60 rios=1 wios=2\n",
+            ),
+            (
+                "cpu.pressure",
+                "some avg10=1.50 avg60=0.25 avg300=0.00 total=123\n\
+                 full avg10=0.00 avg60=0.00 avg300=0.00 total=45\n",
+            ),
+            (
+                "memory.pressure",
+                "some avg10=0.00 avg60=1.00 avg300=2.00 total=456\n",
+            ),
+            (
+                "io.pressure",
+                "some avg10=0.10 avg60=0.20 avg300=0.30 total=789\n",
+            ),
+        ],
+    );
+
+    let proc_dir = tempdir().unwrap();
+    write(
+        proc_dir.path().join("cgroup"),
+        "0::/kubepods/pod/container\n",
+    )
+    .unwrap();
+    write(
+        proc_dir.path().join("mountinfo"),
+        format!("30 23 0:25 / {} rw - cgroup2 cgroup rw\n", mount.display()),
+    )
+    .unwrap();
+
+    let details = details_for_process(proc_dir.path()).unwrap();
+    assert_eq!(details.version, 2);
+    assert_eq!(details.path, "/kubepods/pod/container");
+    assert_eq!(details.controllers, ["cpu", "memory", "pids", "io"]);
+    assert_eq!(
+        details.memory,
+        Some(CGroupMemory {
+            limit_bytes: Some(1_073_741_824),
+            usage_bytes: Some(1_048_576),
+            swap_limit_bytes: None,
+            swap_usage_bytes: Some(2_048),
+            rss_bytes: Some(512),
+        })
+    );
+    assert_eq!(
+        details.cpu,
+        Some(CGroupCpu {
+            weight: Some(100),
+            max_quota_micros: None,
+            period_micros: Some(100_000),
+            usage_micros: Some(123_456),
+        })
+    );
+    assert_eq!(
+        details.pids,
+        Some(CGroupPids {
+            current: Some(7),
+            max: None,
+        })
+    );
+    assert_eq!(
+        details.io,
+        Some(CGroupIo {
+            read_bytes: Some(150),
+            write_bytes: Some(260),
+            read_iops: Some(4),
+            write_iops: Some(6),
+        })
+    );
+    let cpu_pressure = details.pressure.cpu.unwrap();
+    assert_eq!(cpu_pressure.avg10, 1.5);
+    assert_eq!(cpu_pressure.avg60, 0.25);
+    assert_eq!(cpu_pressure.total_micros, 123);
+    let memory_pressure = details.pressure.memory.unwrap();
+    assert_eq!(memory_pressure.avg60, 1.0);
+    assert_eq!(memory_pressure.avg300, 2.0);
+    assert_eq!(memory_pressure.total_micros, 456);
+    let io_pressure = details.pressure.io.unwrap();
+    assert_eq!(io_pressure.avg300, 0.3);
+    assert_eq!(io_pressure.total_micros, 789);
+}
+
+#[test]
+fn test_v1_memory_details_fixture() {
+    let root = tempdir().unwrap();
+    let mount = root.path().join("memory");
+    let child = mount.join("system.slice/service.scope");
+    write_cgroup_dir(
+        &child,
+        &[
+            ("memory.limit_in_bytes", "500000\n"),
+            ("memory.usage_in_bytes", "100000\n"),
+            ("memory.memsw.limit_in_bytes", "9223372036854771712\n"),
+            ("memory.memsw.usage_in_bytes", "120000\n"),
+            ("memory.stat", "total_rss 30000\n"),
+            (
+                "memory.pressure",
+                "some avg10=0.00 avg60=0.00 avg300=0.00 total=10\n",
+            ),
+        ],
+    );
+
+    let proc_dir = tempdir().unwrap();
+    write(
+        proc_dir.path().join("cgroup"),
+        "11:memory:/system.slice/service.scope\n",
+    )
+    .unwrap();
+    write(
+        proc_dir.path().join("mountinfo"),
+        format!(
+            "30 23 0:25 / {} rw,nosuid,nodev,noexec - cgroup cgroup rw,memory\n",
+            mount.display()
+        ),
+    )
+    .unwrap();
+
+    let details = details_for_process(proc_dir.path()).unwrap();
+    assert_eq!(details.version, 1);
+    assert_eq!(details.path, "/system.slice/service.scope");
+    assert_eq!(details.controllers, ["memory"]);
+    assert_eq!(
+        details.memory,
+        Some(CGroupMemory {
+            limit_bytes: Some(500_000),
+            usage_bytes: Some(100_000),
+            swap_limit_bytes: None,
+            swap_usage_bytes: Some(120_000),
+            rss_bytes: Some(30_000),
+        })
+    );
+    assert_eq!(details.cpu, None);
+    assert_eq!(details.pids, None);
+    assert_eq!(details.io, None);
+    assert_eq!(details.pressure.cpu, None);
+    assert_eq!(details.pressure.io, None);
+    assert_eq!(details.pressure.memory.unwrap().total_micros, 10);
+}
+
+#[test]
+fn test_v1_cpu_and_pids_details_fixture() {
+    let root = tempdir().unwrap();
+    let memory_mount = root.path().join("memory");
+    let cpu_mount = root.path().join("cpu");
+    let pids_mount = root.path().join("pids");
+    let relative = "system.slice/service.scope";
+
+    write_cgroup_dir(
+        &memory_mount.join(relative),
+        &[
+            ("memory.limit_in_bytes", "500000\n"),
+            ("memory.usage_in_bytes", "100000\n"),
+            ("memory.stat", "total_rss 30000\n"),
+        ],
+    );
+    write_cgroup_dir(
+        &cpu_mount.join(relative),
+        &[
+            ("cpu.shares", "512\n"),
+            ("cpu.cfs_quota_us", "50000\n"),
+            ("cpu.cfs_period_us", "100000\n"),
+            ("cpuacct.usage", "123456789\n"),
+        ],
+    );
+    write_cgroup_dir(
+        &pids_mount.join(relative),
+        &[("pids.current", "3\n"), ("pids.max", "100\n")],
+    );
+
+    let proc_dir = tempdir().unwrap();
+    write(
+        proc_dir.path().join("cgroup"),
+        "10:cpu,cpuacct:/system.slice/service.scope\n\
+         9:pids:/system.slice/service.scope\n\
+         11:memory:/system.slice/service.scope\n",
+    )
+    .unwrap();
+    write(
+        proc_dir.path().join("mountinfo"),
+        format!(
+            "30 23 0:25 / {} rw - cgroup cgroup rw,memory\n\
+             31 23 0:26 / {} rw - cgroup cgroup rw,cpu,cpuacct\n\
+             32 23 0:27 / {} rw - cgroup cgroup rw,pids\n",
+            memory_mount.display(),
+            cpu_mount.display(),
+            pids_mount.display(),
+        ),
+    )
+    .unwrap();
+
+    let details = details_for_process(proc_dir.path()).unwrap();
+    assert_eq!(details.version, 1);
+    assert_eq!(details.controllers, ["cpu", "cpuacct", "pids", "memory"]);
+    assert_eq!(
+        details.cpu,
+        Some(CGroupCpu {
+            weight: Some(512),
+            max_quota_micros: Some(50_000),
+            period_micros: Some(100_000),
+            usage_micros: Some(123_456),
+        })
+    );
+    assert_eq!(
+        details.pids,
+        Some(CGroupPids {
+            current: Some(3),
+            max: Some(100),
+        })
+    );
+    assert_eq!(details.io, None);
 }

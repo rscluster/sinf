@@ -38,7 +38,7 @@ fn pair<T, U>(first: impl FnOnce() -> T, second: impl FnOnce() -> U) -> (T, U) {
 fn sections() -> Hardware {
     let (
         ((bios, board), (chassis, memory_devices)),
-        ((network_devices, pci_devices), (usb_devices, batteries)),
+        ((network_devices, pci_devices), (usb_devices, (batteries, power_supplies))),
     ) = pair(
         || {
             pair(
@@ -64,6 +64,7 @@ fn sections() -> Hardware {
         pci_devices,
         usb_devices,
         batteries,
+        power_supplies,
         sensors,
         displays,
         storage_devices,

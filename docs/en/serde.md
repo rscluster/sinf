@@ -32,7 +32,12 @@ if let Ok(mut sys) = System::new_all() {
 - `Disk` exposes `kind`, `id`, `name`, `file_system`, `mount_point`,
   `total_space`, `available_space`, `is_removable`, `is_read_only` and `usage`.
 - `Process` includes the environment, executable, working directory and root
-  path when available.
+  path when available, plus the extended limit, capability, seccomp, OOM,
+  supplementary-group, thread and cgroup fields (null where unavailable).
+- `System` includes `cgroup_details` and `virtualization` in addition to the
+  system and cgroup limit fields.
+- `NetworkData` includes the link details and extended counter fields (null or 0
+  where unavailable).
 
 `Process`, `Disk`, `NetworkData`, `User`, `Component`, `Gpu` and the other live
 snapshots are serialization-only: they contain opaque platform state and do not
@@ -42,9 +47,8 @@ implement `Deserialize`.
 
 These value types implement both `Serialize` and `Deserialize`:
 
-`MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `PCI`, `DiskKind`, `Signal`,
-`ProcessStatus`, `ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage`, `Route`, `Connection`, `WirelessInfo`, `MemoryDetails`, `CpuDetails`,
-`CGroupLimits`, `Hardware` and the hardware inventory types.
+`MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `LinkDuplex`, `Neighbor`, `NeighborState`,
+`PCI`, `DiskKind`, `Signal`, `ProcessStatus`, `ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `ProcessLimit`, `ProcessLimits`, `ProcessCapabilities`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage`, `Route`, `Connection`, `WirelessInfo`, `MemoryDetails`, `CpuDetails`, `CGroupLimits`, `CGroupDetails`, `CGroupMemory`, `CGroupCpu`, `CGroupPids`, `CGroupIo`, `VirtualizationInfo`, `Hardware`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind` and the other hardware inventory types.
 
 ## Privacy
 

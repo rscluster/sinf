@@ -156,3 +156,82 @@ pub(super) fn decode_octal_escape(digits: &[u8]) -> Option<u8> {
 
     Some(value)
 }
+
+pub(super) fn parse_cgroup_v1_entries(content: &str) -> Vec<(String, PathBuf)> {
+    let mut entries = Vec::new();
+
+    for line in content.lines() {
+        let mut fields = line.splitn(3, ':');
+        let (Some(hierarchy_id), Some(controllers), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+
+        if hierarchy_id == "0" && controllers.is_empty() {
+            continue;
+        }
+
+        let path = normalize_cgroup_path(path);
+        for controller in controllers.split(',') {
+            if !controller.is_empty() {
+                entries.push((controller.to_owned(), path.clone()));
+            }
+        }
+    }
+
+    entries
+}
+
+pub(super) fn parse_cgroup_mounts_for_controller(
+    content: &str,
+    controller: &str,
+) -> Vec<CGroupMount> {
+    let mut mounts = Vec::new();
+
+    for line in content.lines() {
+        let mut fields = line.split(' ');
+        if let Some(root) = fields.nth(3)
+            && let Some(mount_point) = fields.next()
+            // Skip mount options and optional fields up to the standalone "-" separator.
+            && fields.by_ref().skip(1).any(|field| field == "-")
+            && let Some(filesystem_type) = fields.next()
+            // Skip the mount source field.
+            && let Some(_source) = fields.next()
+            && let Some(super_options) = fields.next()
+            && filesystem_type == "cgroup"
+            && super_options
+                .split(',')
+                .any(|option| option == controller)
+        {
+            mounts.push(CGroupMount {
+                root: normalize_mountinfo_path(root),
+                mount_point: PathBuf::from(decode_mountinfo_path(mount_point)),
+            });
+        }
+    }
+
+    mounts
+}
+
+pub(super) fn normalize_display_cgroup_path(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if path.is_empty() {
+        "/".to_owned()
+    } else if path.starts_with('/') {
+        path.into_owned()
+    } else {
+        format!("/{path}")
+    }
+}
+
+pub(super) fn preferred_cgroup_path(content: &str) -> Option<String> {
+    let cgroup_path = parse_cgroup_path(content);
+    let path = cgroup_path.v2.or(cgroup_path.v1_memory)?;
+    Some(normalize_display_cgroup_path(&path))
+}
+
+pub(crate) fn cgroup_path_for_process(proc_path: &Path) -> Option<String> {
+    let content = get_all_utf8_data(proc_path.join("cgroup"), 4096).ok()?;
+    preferred_cgroup_path(&content)
+}
