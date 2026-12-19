@@ -4,7 +4,22 @@ mod snapshot;
 pub(crate) use self::snapshot::NetworkSnapshot;
 
 use self::counters::NetworkCounters;
-use crate::{InterfaceOperationalState, IpNetwork, MacAddr, WirelessInfo};
+use crate::{InterfaceOperationalState, IpNetwork, LinkDuplex, MacAddr, WirelessInfo};
+
+/// Link-level details and low-level interface counters.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LinkDetails {
+    pub(crate) duplex: Option<LinkDuplex>,
+    pub(crate) carrier: Option<bool>,
+    pub(crate) carrier_changes: Option<u64>,
+    pub(crate) rx_dropped: u64,
+    pub(crate) tx_dropped: u64,
+    pub(crate) rx_multicast: u64,
+    pub(crate) tx_multicast: u64,
+    pub(crate) collisions: u64,
+    pub(crate) rx_fifo_errors: u64,
+    pub(crate) tx_fifo_errors: u64,
+}
 
 /// Shared network interface state used by every backend.
 pub(crate) struct NetworkDataInner {
@@ -17,6 +32,7 @@ pub(crate) struct NetworkDataInner {
     pub(crate) operational_state: InterfaceOperationalState,
     #[allow(dead_code)] // Only read by the Linux/Android and Windows backends.
     pub(crate) wireless: Option<WirelessInfo>,
+    link_details: LinkDetails,
     pub(crate) updated: bool,
 }
 
@@ -38,6 +54,7 @@ impl NetworkDataInner {
             receive_link_speed,
             operational_state,
             wireless: None,
+            link_details: LinkDetails::default(),
             updated: true,
         }
     }
@@ -59,6 +76,7 @@ impl NetworkDataInner {
             receive_link_speed,
             operational_state,
             wireless: None,
+            link_details: LinkDetails::default(),
             updated: true,
         }
     }
@@ -93,6 +111,11 @@ impl NetworkDataInner {
         self.receive_link_speed = receive_link_speed;
         self.operational_state = operational_state;
         self.updated = true;
+    }
+
+    #[allow(dead_code)] // Only called by the Linux/Android backend.
+    pub(crate) fn set_link_details(&mut self, link_details: LinkDetails) {
+        self.link_details = link_details;
     }
 
     pub(crate) fn received(&self) -> u64 {
@@ -165,6 +188,46 @@ impl NetworkDataInner {
 
     pub(crate) fn operational_state(&self) -> InterfaceOperationalState {
         self.operational_state
+    }
+
+    pub(crate) fn duplex(&self) -> Option<LinkDuplex> {
+        self.link_details.duplex
+    }
+
+    pub(crate) fn carrier(&self) -> Option<bool> {
+        self.link_details.carrier
+    }
+
+    pub(crate) fn carrier_changes(&self) -> Option<u64> {
+        self.link_details.carrier_changes
+    }
+
+    pub(crate) fn rx_dropped(&self) -> u64 {
+        self.link_details.rx_dropped
+    }
+
+    pub(crate) fn tx_dropped(&self) -> u64 {
+        self.link_details.tx_dropped
+    }
+
+    pub(crate) fn rx_multicast(&self) -> u64 {
+        self.link_details.rx_multicast
+    }
+
+    pub(crate) fn tx_multicast(&self) -> u64 {
+        self.link_details.tx_multicast
+    }
+
+    pub(crate) fn collisions(&self) -> u64 {
+        self.link_details.collisions
+    }
+
+    pub(crate) fn rx_fifo_errors(&self) -> u64 {
+        self.link_details.rx_fifo_errors
+    }
+
+    pub(crate) fn tx_fifo_errors(&self) -> u64 {
+        self.link_details.tx_fifo_errors
     }
 
     #[allow(dead_code)] // Only called by the Linux/Android and Windows backends.

@@ -15,19 +15,24 @@ pub use crate::disk::{
 #[cfg(feature = "gpu")]
 pub use crate::gpu::{Gpu, Gpus, PCI};
 #[cfg(feature = "hardware")]
-pub use crate::hardware::{Hardware, NetworkBusType, NetworkDevice, UsbNetworkInfo};
+pub use crate::hardware::{
+    Hardware, NetworkBusType, NetworkDevice, PowerSupply, PowerSupplyKind, Sensor, SensorKind,
+    UsbNetworkInfo,
+};
 #[cfg(feature = "network")]
 pub use crate::network::{
-    Connection, InterfaceOperationalState, IpNetwork, IpNetworkFromStrError, MacAddr,
-    MacAddrFromStrError, NetworkData, Networks, Route, WirelessInfo,
+    Connection, InterfaceOperationalState, IpNetwork, IpNetworkFromStrError, LinkDuplex, MacAddr,
+    MacAddrFromStrError, Neighbor, NeighborState, NetworkData, Networks, Route, WirelessInfo,
 };
 #[cfg(feature = "system")]
 pub use crate::system::{
-    CGroupLimits, Cpu, CpuCache, CpuCore, CpuDetails, CpuRefreshKind, CpuSocket, CpuState,
-    HugePages, KillError, LoadAvg, MemoryDetails, MemoryModule, MemoryPressure, MemoryRefreshKind,
-    Motherboard, NumaNode, Pid, Pressure, Process, ProcessIo, ProcessNamespace, ProcessNetwork,
-    ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Product, RefreshKind, Signal, System,
-    ThreadKind, UpdateKind, ZramDevice, get_current_pid,
+    CGroupCpu, CGroupDetails, CGroupIo, CGroupLimits, CGroupMemory, CGroupPids, Cpu, CpuCache,
+    CpuCore, CpuDetails, CpuRefreshKind, CpuSocket, CpuState, HugePages, KillError, LoadAvg,
+    MemoryDetails, MemoryModule, MemoryPressure, MemoryRefreshKind, Motherboard, NumaNode, Pid,
+    Pressure, Process, ProcessCapabilities, ProcessIo, ProcessLimit, ProcessLimits,
+    ProcessNamespace, ProcessNetwork, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate,
+    Product, RefreshKind, Signal, System, ThreadKind, UpdateKind, VirtualizationInfo, ZramDevice,
+    get_current_pid,
 };
 #[cfg(feature = "user")]
 pub use crate::user::{Group, Groups, User, Users};

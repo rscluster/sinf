@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use super::Process;
+use crate::Gid;
 
 /// Process I/O counters.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -42,6 +43,77 @@ pub struct ProcessNetwork {
     pub transmitted_bytes: u64,
     /// Number of matched TCP sockets.
     pub tcp_sockets: usize,
+}
+
+/// A resource limit pair from `/proc/<pid>/limits`.
+///
+/// `None` means the limit is unlimited (`unlimited` in `/proc/<pid>/limits`)
+/// or that the value could not be parsed.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcessLimit {
+    /// Soft limit.
+    pub soft: Option<u64>,
+    /// Hard limit.
+    pub hard: Option<u64>,
+}
+
+/// Resource limits for a process, parsed from `/proc/<pid>/limits`.
+///
+/// A field is `None` if the corresponding line is not present or could not
+/// be parsed. When present, an `unlimited` soft or hard value is represented
+/// as `None` inside [`ProcessLimit`].
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProcessLimits {
+    /// Maximum CPU time, in seconds.
+    pub max_cpu_time: Option<ProcessLimit>,
+    /// Maximum file size, in bytes.
+    pub max_file_size: Option<ProcessLimit>,
+    /// Maximum data size, in bytes.
+    pub max_data_size: Option<ProcessLimit>,
+    /// Maximum stack size, in bytes.
+    pub max_stack_size: Option<ProcessLimit>,
+    /// Maximum core file size, in bytes.
+    pub max_core_file_size: Option<ProcessLimit>,
+    /// Maximum resident set size, in bytes.
+    pub max_resident_set: Option<ProcessLimit>,
+    /// Maximum number of processes.
+    pub max_processes: Option<ProcessLimit>,
+    /// Maximum number of open files.
+    pub max_open_files: Option<ProcessLimit>,
+    /// Maximum locked memory, in bytes.
+    pub max_locked_memory: Option<ProcessLimit>,
+    /// Maximum address space, in bytes.
+    pub max_address_space: Option<ProcessLimit>,
+    /// Maximum number of file locks.
+    pub max_file_locks: Option<ProcessLimit>,
+    /// Maximum number of pending signals.
+    pub max_pending_signals: Option<ProcessLimit>,
+    /// Maximum POSIX message queue size, in bytes.
+    pub max_msgqueue_size: Option<ProcessLimit>,
+    /// Maximum nice priority.
+    pub max_nice_priority: Option<ProcessLimit>,
+    /// Maximum real-time priority.
+    pub max_realtime_priority: Option<ProcessLimit>,
+    /// Maximum real-time timeout, in microseconds.
+    pub max_realtime_timeout: Option<ProcessLimit>,
+}
+
+/// Linux capability sets of a process, parsed from `/proc/<pid>/status`.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcessCapabilities {
+    /// Inheritable capability bitmask.
+    pub inheritable: u64,
+    /// Permitted capability bitmask.
+    pub permitted: u64,
+    /// Effective capability bitmask.
+    pub effective: u64,
+    /// Bounding capability bitmask.
+    pub bounding: u64,
+    /// Ambient capability bitmask, when exposed by the kernel.
+    pub ambient: Option<u64>,
 }
 
 impl Process {
@@ -146,6 +218,108 @@ impl Process {
     pub fn network_usage(&self) -> Option<ProcessNetwork> {
         cfg_select! {
             any(target_os = "linux", target_os = "android", windows) => self.inner.network_usage(),
+            _ => None,
+        }
+    }
+
+    /// Returns the resource limits of the process.
+    ///
+    /// This is only available on Linux and Android, where it is parsed from
+    /// `/proc/<pid>/limits`. Other platforms return `None`.
+    pub fn limits(&self) -> Option<ProcessLimits> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => self.inner.limits(),
+            _ => None,
+        }
+    }
+
+    /// Returns the Linux capability sets of the process.
+    ///
+    /// This is only available on Linux and Android, where it is parsed from
+    /// `/proc/<pid>/status`. Other platforms return `None`.
+    pub fn capabilities(&self) -> Option<ProcessCapabilities> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => self.inner.capabilities(),
+            _ => None,
+        }
+    }
+
+    /// Returns the seccomp mode of the process, parsed from `/proc/<pid>/status`.
+    ///
+    /// Values follow the kernel documentation: `0` means disabled, `1` means
+    /// strict mode and `2` means filter mode. Only available on Linux and
+    /// Android; other platforms return `None`.
+    pub fn seccomp_mode(&self) -> Option<u32> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => self.inner.seccomp_mode(),
+            _ => None,
+        }
+    }
+
+    /// Returns whether `no_new_privs` is set for the process.
+    ///
+    /// Parsed from `NoNewPrivs` in `/proc/<pid>/status`. Only available on
+    /// Linux and Android; other platforms return `None`.
+    pub fn no_new_privs(&self) -> Option<bool> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => self.inner.no_new_privs(),
+            _ => None,
+        }
+    }
+
+    /// Returns the OOM killer score of the process from `/proc/<pid>/oom_score`.
+    ///
+    /// Only available on Linux and Android; other platforms return `None`.
+    pub fn oom_score(&self) -> Option<i32> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => self.inner.oom_score(),
+            _ => None,
+        }
+    }
+
+    /// Returns the OOM killer score adjustment from `/proc/<pid>/oom_score_adj`.
+    ///
+    /// Only available on Linux and Android; other platforms return `None`.
+    pub fn oom_score_adj(&self) -> Option<i32> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => self.inner.oom_score_adj(),
+            _ => None,
+        }
+    }
+
+    /// Returns the supplementary group IDs of the process.
+    ///
+    /// Parsed from `Groups` in `/proc/<pid>/status`. Only available on Linux
+    /// and Android; other platforms return `None`.
+    pub fn supplementary_groups(&self) -> Option<Vec<Gid>> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => {
+                self.inner.supplementary_groups()
+            }
+            _ => None,
+        }
+    }
+
+    /// Returns the number of threads in the process.
+    ///
+    /// Parsed from `Threads` in `/proc/<pid>/status`. Only available on Linux
+    /// and Android; other platforms return `None`.
+    pub fn thread_count(&self) -> Option<u32> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => self.inner.thread_count(),
+            _ => None,
+        }
+    }
+
+    /// Returns the preferred cgroup path of the process.
+    ///
+    /// On Linux and Android this reads `/proc/<pid>/cgroup`, prefers the
+    /// unified v2 (`0::`) entry when present, otherwise falls back to the v1
+    /// memory controller entry, and normalizes the result with a leading `/`.
+    /// Other platforms return `None`.
+    pub fn cgroup_path(&self) -> Option<String> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => self.inner.cgroup_path(),
             _ => None,
         }
     }

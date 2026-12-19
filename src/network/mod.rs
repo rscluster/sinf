@@ -18,7 +18,7 @@ mod networks;
 mod state;
 
 pub use self::data::NetworkData;
-pub use self::details::{Connection, Route, WirelessInfo};
+pub use self::details::{Connection, Neighbor, NeighborState, Route, WirelessInfo};
 #[cfg(any(
     windows,
     target_os = "linux",
@@ -33,4 +33,4 @@ pub(crate) use self::helper::refresh_networks_addresses;
 pub use self::ip::{IpNetwork, IpNetworkFromStrError};
 pub use self::mac::{MacAddr, MacAddrFromStrError};
 pub use self::networks::Networks;
-pub use self::state::InterfaceOperationalState;
+pub use self::state::{InterfaceOperationalState, LinkDuplex};

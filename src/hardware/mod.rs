@@ -15,7 +15,7 @@ mod sensor;
 mod storage;
 mod usb;
 
-pub use self::battery::Battery;
+pub use self::battery::{Battery, PowerSupply, PowerSupplyKind};
 pub use self::display::Display;
 pub use self::firmware::{Bios, Board, Chassis, MemoryDevice};
 pub use self::network::{NetworkBusType, NetworkDevice, UsbNetworkInfo};
@@ -46,6 +46,8 @@ pub struct Hardware {
     pub usb_devices: Vec<UsbDevice>,
     /// Batteries.
     pub batteries: Vec<Battery>,
+    /// All power supplies (batteries, UPS, mains, USB, wireless).
+    pub power_supplies: Vec<PowerSupply>,
     /// Non-temperature sensors.
     pub sensors: Vec<Sensor>,
     /// Connected displays.

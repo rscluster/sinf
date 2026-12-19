@@ -48,6 +48,8 @@ pub struct MemoryDevice {
     pub locator: Option<String>,
     /// Bank locator.
     pub bank: Option<String>,
+    /// Whether a memory module is installed in this slot.
+    pub is_populated: bool,
     /// Size in bytes.
     pub size_bytes: Option<u64>,
     /// Configured speed in MT/s.
