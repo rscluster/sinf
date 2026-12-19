@@ -1,5 +1,25 @@
 use std::fmt;
 
+/// The duplex mode of a network link.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkDuplex {
+    /// Full-duplex operation.
+    Full,
+    /// Half-duplex operation.
+    Half,
+}
+
+impl fmt::Display for LinkDuplex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            LinkDuplex::Full => "full",
+            LinkDuplex::Half => "half",
+        })
+    }
+}
+
 /// The operational state of an interface, based on `IfOperStatus` from [RFC 2863](https://datatracker.ietf.org/doc/html/rfc2863#section-3.1.12).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

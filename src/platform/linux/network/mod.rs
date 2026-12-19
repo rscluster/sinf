@@ -1,4 +1,5 @@
 mod details;
+mod neighbors;
 mod nl80211;
 mod state;
 mod sysfs;
@@ -15,6 +16,7 @@ use crate::network::refresh_networks_addresses;
 use crate::{Error, NetworkData};
 
 pub(crate) use self::details::{connections, dns_servers, routes};
+pub(crate) use self::neighbors::neighbors;
 use self::sysfs::refresh_networks_list_from_sysfs;
 pub(crate) use self::wireless::refresh_wireless;
 pub(crate) use crate::platform::network_data::NetworkDataInner;

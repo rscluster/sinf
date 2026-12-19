@@ -11,7 +11,9 @@ pub(super) fn load() -> Vec<Sensor> {
         label: "Thermal Zone".to_owned(),
         kind: SensorKind::Temperature,
         value,
+        min: None,
         max: None,
         critical: None,
+        alarm: None,
     }]
 }

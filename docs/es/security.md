@@ -44,8 +44,13 @@ Riesgos relevantes:
   número de sockets y deja los bytes a cero cuando no puede activar la
   recolección.
 - GitHub Actions usa `contents: read` por defecto y están fijadas por SHA de commit.
-- Un workflow mensual ejecuta `cargo audit`, `cargo deny` y la suite de seguridad.
-- Dependabot vigila Cargo y GitHub Actions.
+- El workflow de seguridad se ejecuta en cada push y pull request a `main` y
+  también mensualmente. Audita el `Cargo.lock` commiteado tal cual está con
+  `cargo audit --deny warnings` y
+  `cargo deny check advisories bans licenses sources` (crates yanked denegados),
+  ejecuta la suite de seguridad (`cargo test --locked --features serde --test security`)
+  y ejecuta el job de fuzz.
+- Dependabot vigila Cargo y GitHub Actions (rama destino `dev`).
 
 ## Madurez y límites
 
@@ -53,9 +58,8 @@ El inventario hardware está implementado por el backend Linux en Linux y
 Android (con cobertura parcial en Android) y por el backend Windows mediante
 SMBIOS, SetupAPI y Win32. El inventario Windows puede exponer seriales, asset
 tags e IDs de monitor; redáctalos antes de registrarlos. macOS, iOS, FreeBSD y
-NetBSD devuelven `Error::Unsupported`. El código FFI necesita revisión y CI
-específicos por plataforma. Las actions se referencian por tag; para entornos
-de alta seguridad ya están fijadas por SHA en este repositorio.
+NetBSD devuelven `Error::Unsupported`. El código FFI necesita revisión
+específica por plataforma. Las actions están fijadas por SHA de commit.
 
 ## Reporte
 

@@ -1,6 +1,6 @@
 #![cfg(feature = "hardware")]
 
-use sinf::hardware::Hardware;
+use sinf::hardware::{Hardware, PowerSupplyKind};
 
 mod common;
 
@@ -17,6 +17,14 @@ fn hardware_inventory() {
     let _ = hardware.pci_devices.len();
     let _ = hardware.usb_devices.len();
     let _ = hardware.batteries.len();
+    let _ = hardware.power_supplies.len();
+    for battery in &hardware.batteries {
+        assert!(
+            hardware.power_supplies.iter().any(
+                |supply| supply.kind == PowerSupplyKind::Battery && supply.name == battery.name
+            )
+        );
+    }
     let _ = hardware.sensors.len();
     let _ = hardware.displays.len();
     let _ = hardware.storage_devices.len();
@@ -30,4 +38,5 @@ fn hardware_refresh() {
     hardware.refresh();
     let _ = hardware.network_devices.len();
     let _ = hardware.pci_devices.len();
+    let _ = hardware.power_supplies.len();
 }

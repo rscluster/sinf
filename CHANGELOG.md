@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.1.2] - 2026-12-19
+
+### Added
+
+- Power supply inventory via `Hardware::power_supplies` (`PowerSupply`, `PowerSupplyKind`) for batteries, UPS devices, mains, USB and wireless supplies with charge, energy, power, voltage, current, health, cycle and temperature fields.
+- Extended hwmon sensors: `Sensor::min`, `Sensor::alarm`, humidity, cumulative energy and read-only PWM values in `SensorKind`.
+- Network link details (`duplex`, `carrier`, `carrier_changes`, dropped/multicast/collision/FIFO counters) and ARP/NDP neighbour discovery via `Networks::neighbors`.
+- Process details: resource limits, capabilities, seccomp mode, `no_new_privs`, OOM scores, supplementary groups, thread count, cgroup path and detailed cgroup information (`CGroupDetails`).
+- Inventory additions: SMBIOS empty memory slots (`MemoryDevice::is_populated`), PCIe link speed/width, NUMA node and IOMMU group, CPU identity and microcode fields, and best-effort virtualization/container detection (`System::virtualization`).
+- Security workflow now runs on pushes and pull requests to `main` and monthly, auditing the committed `Cargo.lock` with `cargo audit --deny warnings` and `cargo deny`; dependencies updated to the latest stable versions compatible with MSRV 1.95.
 
 ## [v0.1.1] - 2026-12-06
 All notable changes to this project will be documented in this file.

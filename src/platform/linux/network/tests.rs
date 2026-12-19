@@ -102,3 +102,87 @@ fn refresh_networks_list_with_multiple_interfaces() {
         assert_eq!(interface.mtu(), 1500, "{name}: mtu");
     }
 }
+
+#[test]
+fn refresh_networks_reads_link_details() {
+    let dir = tempfile::tempdir().expect("failed to create temporary directory");
+    let iface = dir.path().join("eth0");
+    let stats = iface.join("statistics");
+    fs::create_dir_all(&stats).expect("failed to create statistics dir");
+
+    fs::write(stats.join("rx_bytes"), "1000").expect("failed to write rx_bytes");
+    fs::write(iface.join("mtu"), "1500").expect("failed to write mtu");
+    fs::write(iface.join("operstate"), "up\n").expect("failed to write operstate");
+    fs::write(iface.join("duplex"), "full\n").expect("failed to write duplex");
+    fs::write(iface.join("carrier"), "1\n").expect("failed to write carrier");
+    fs::write(iface.join("carrier_changes"), "7\n").expect("failed to write carrier_changes");
+    fs::write(stats.join("rx_dropped"), "1").expect("failed to write rx_dropped");
+    fs::write(stats.join("tx_dropped"), "2").expect("failed to write tx_dropped");
+    fs::write(stats.join("rx_multicast"), "3").expect("failed to write rx_multicast");
+    fs::write(stats.join("tx_multicast"), "4").expect("failed to write tx_multicast");
+    fs::write(stats.join("collisions"), "5").expect("failed to write collisions");
+    fs::write(stats.join("rx_fifo_errors"), "6").expect("failed to write rx_fifo_errors");
+    fs::write(stats.join("tx_fifo_errors"), "7").expect("failed to write tx_fifo_errors");
+
+    let mut interfaces = HashMap::new();
+    refresh_networks_list_from_sysfs(&mut interfaces, false, dir.path());
+    refresh_networks_list_from_sysfs(&mut interfaces, false, dir.path());
+
+    let interface = interfaces
+        .get(OsStr::new("eth0"))
+        .expect("missing interface");
+    assert_eq!(interface.duplex(), Some(crate::LinkDuplex::Full));
+    assert_eq!(interface.carrier(), Some(true));
+    assert_eq!(interface.carrier_changes(), Some(7));
+    assert_eq!(interface.rx_dropped(), 1);
+    assert_eq!(interface.tx_dropped(), 2);
+    assert_eq!(interface.rx_multicast(), 3);
+    assert_eq!(interface.tx_multicast(), 4);
+    assert_eq!(interface.collisions(), 5);
+    assert_eq!(interface.rx_fifo_errors(), 6);
+    assert_eq!(interface.tx_fifo_errors(), 7);
+}
+
+#[test]
+fn refresh_networks_link_details_missing_or_unknown() {
+    let dir = tempfile::tempdir().expect("failed to create temporary directory");
+    let iface = dir.path().join("eth1");
+    let stats = iface.join("statistics");
+    fs::create_dir_all(&stats).expect("failed to create statistics dir");
+
+    fs::write(iface.join("duplex"), "unknown\n").expect("failed to write duplex");
+    fs::write(iface.join("carrier"), "0\n").expect("failed to write carrier");
+
+    let mut interfaces = HashMap::new();
+    refresh_networks_list_from_sysfs(&mut interfaces, false, dir.path());
+
+    let interface = interfaces
+        .get(OsStr::new("eth1"))
+        .expect("missing interface");
+    assert_eq!(interface.duplex(), None);
+    assert_eq!(interface.carrier(), Some(false));
+    assert_eq!(interface.carrier_changes(), None);
+    assert_eq!(interface.rx_dropped(), 0);
+    assert_eq!(interface.tx_dropped(), 0);
+    assert_eq!(interface.rx_multicast(), 0);
+    assert_eq!(interface.tx_multicast(), 0);
+    assert_eq!(interface.collisions(), 0);
+    assert_eq!(interface.rx_fifo_errors(), 0);
+    assert_eq!(interface.tx_fifo_errors(), 0);
+}
+
+#[test]
+fn refresh_networks_duplex_half() {
+    let dir = tempfile::tempdir().expect("failed to create temporary directory");
+    let iface = dir.path().join("eth2");
+    fs::create_dir_all(&iface).expect("failed to create interface dir");
+    fs::write(iface.join("duplex"), "half\n").expect("failed to write duplex");
+
+    let mut interfaces = HashMap::new();
+    refresh_networks_list_from_sysfs(&mut interfaces, false, dir.path());
+
+    let interface = interfaces
+        .get(OsStr::new("eth2"))
+        .expect("missing interface");
+    assert_eq!(interface.duplex(), Some(crate::LinkDuplex::Half));
+}

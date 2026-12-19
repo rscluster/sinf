@@ -1,3 +1,4 @@
+mod identity;
 mod parallel;
 mod sensors;
 mod topology;
@@ -103,6 +104,7 @@ pub(crate) fn cpu_details(cpus: &[Cpu]) -> CpuDetails {
     for cpu in &mut per_cpu {
         cpu.temperature_celsius = sensors.cpu_temperature.get(&cpu.cpu_index).copied();
     }
+    let identity = identity::identity();
     CpuDetails {
         flags: flags(),
         sockets,
@@ -110,5 +112,11 @@ pub(crate) fn cpu_details(cpus: &[Cpu]) -> CpuDetails {
         per_cpu,
         temperature_celsius: sensors.system_temperature,
         power_watts: sensors.system_power,
+        vendor_id: identity.vendor_id,
+        model_name: identity.model_name,
+        family: identity.family,
+        model: identity.model,
+        stepping: identity.stepping,
+        microcode: identity.microcode,
     }
 }

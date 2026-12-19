@@ -49,10 +49,11 @@ pub(crate) fn load() -> Result<Hardware, Error> {
     let table = crate::sys::ffi::get_smbios_table();
     let (bios, board, chassis, memory_devices) = smbios::load(table.as_deref());
 
-    let ((network_devices, pci_devices), (usb_devices, batteries)) = crate::sys::parallel::join(
-        || crate::sys::parallel::join(network_devices, pci::load),
-        || crate::sys::parallel::join(usb::load, battery::load),
-    );
+    let ((network_devices, pci_devices), (usb_devices, (batteries, power_supplies))) =
+        crate::sys::parallel::join(
+            || crate::sys::parallel::join(network_devices, pci::load),
+            || crate::sys::parallel::join(usb::load, battery::load),
+        );
     let ((sensors, displays), storage_devices) = crate::sys::parallel::join(
         || crate::sys::parallel::join(sensors, display::load),
         storage_devices,
@@ -67,6 +68,7 @@ pub(crate) fn load() -> Result<Hardware, Error> {
         pci_devices,
         usb_devices,
         batteries,
+        power_supplies,
         sensors,
         displays,
         storage_devices,

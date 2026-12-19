@@ -55,15 +55,12 @@ fn parse_memory_device(data: &[u8], strings: &[&str]) -> Option<MemoryDevice> {
     }
 
     let raw_size = u16::from_le_bytes([data[0x0C], data[0x0D]]);
-    if raw_size == 0 {
-        // No memory device installed in this slot.
-        return None;
-    }
+    let is_populated = raw_size != 0;
 
     let extended_size = (data.len() >= 0x20)
         .then(|| u32::from_le_bytes([data[0x1C], data[0x1D], data[0x1E], data[0x1F]]));
     let size_bytes = match raw_size {
-        0xFFFF => None,
+        0 | 0xFFFF => None,
         0x7FFF => extended_size
             .filter(|size| *size != 0 && *size != u32::MAX)
             .map(|size| u64::from(size) * 1024 * 1024),
@@ -79,6 +76,7 @@ fn parse_memory_device(data: &[u8], strings: &[&str]) -> Option<MemoryDevice> {
     Some(MemoryDevice {
         locator: string_value(strings, *data.get(0x10)?),
         bank: string_value(strings, *data.get(0x11)?),
+        is_populated,
         size_bytes,
         speed_mts: (speed != 0).then_some(u32::from(speed)),
         configured_speed_mts: configured_speed.map(u32::from),
@@ -212,6 +210,7 @@ mod tests {
 
         let strings = ["DIMM_A1", "BANK 0", "ACME", "SN123", "PART-42"];
         let device = parse_memory_device(&data, &strings).unwrap();
+        assert!(device.is_populated);
         assert_eq!(device.size_bytes, Some(4096 * 1024 * 1024));
         assert_eq!(device.locator.as_deref(), Some("DIMM_A1"));
         assert_eq!(device.bank.as_deref(), Some("BANK 0"));
@@ -225,9 +224,16 @@ mod tests {
     }
 
     #[test]
-    fn skips_empty_memory_slots() {
-        let data = vec![0u8; 0x28];
-        assert!(parse_memory_device(&data, &[]).is_none());
+    fn parses_empty_memory_slots() {
+        let mut data = vec![0u8; 0x28];
+        data[0x10] = 1;
+        data[0x11] = 2;
+        let strings = ["DIMM_B1", "BANK 1"];
+        let device = parse_memory_device(&data, &strings).unwrap();
+        assert!(!device.is_populated);
+        assert_eq!(device.size_bytes, None);
+        assert_eq!(device.locator.as_deref(), Some("DIMM_B1"));
+        assert_eq!(device.bank.as_deref(), Some("BANK 1"));
     }
 
     #[test]

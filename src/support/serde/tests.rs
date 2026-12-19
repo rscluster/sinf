@@ -87,6 +87,16 @@ fn test_serde_network_data_schema() {
             "transmit_link_speed",
             "receive_link_speed",
             "operational_state",
+            "duplex",
+            "carrier",
+            "carrier_changes",
+            "rx_dropped",
+            "tx_dropped",
+            "rx_multicast",
+            "tx_multicast",
+            "collisions",
+            "rx_fifo_errors",
+            "tx_fifo_errors",
         ],
     );
 }
@@ -125,6 +135,8 @@ fn test_serde_system_schema() {
             "cpu_arch",
             "open_files_limit",
             "cgroup_limits",
+            "cgroup_details",
+            "virtualization",
         ],
     );
 }
@@ -168,6 +180,16 @@ fn test_serde_process_schema() {
         "exists",
         "open_files",
         "open_files_limit",
+        "limits",
+        "capabilities",
+        "seccomp_mode",
+        "no_new_privs",
+        "oom_score",
+        "oom_score_adj",
+        "supplementary_groups",
+        "thread_count",
+        "cgroup_path",
+        "cgroup",
     ];
     #[cfg(feature = "gpu")]
     expected.extend(["gpu_usage", "gpu_memory"]);
@@ -186,6 +208,7 @@ fn test_serde_hardware_schema_and_round_trip() {
         pci_devices: Vec::new(),
         usb_devices: Vec::new(),
         batteries: Vec::new(),
+        power_supplies: Vec::new(),
         sensors: Vec::new(),
         displays: Vec::new(),
         storage_devices: Vec::new(),
@@ -202,6 +225,7 @@ fn test_serde_hardware_schema_and_round_trip() {
             "pci_devices",
             "usb_devices",
             "batteries",
+            "power_supplies",
             "sensors",
             "displays",
             "storage_devices",

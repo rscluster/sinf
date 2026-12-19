@@ -16,6 +16,18 @@ pub struct CpuDetails {
     pub temperature_celsius: Option<f32>,
     /// Total CPU package power in watts.
     pub power_watts: Option<f32>,
+    /// CPU vendor identifier, for example `GenuineIntel` or `AuthenticAMD`.
+    pub vendor_id: Option<String>,
+    /// CPU model name reported by the platform.
+    pub model_name: Option<String>,
+    /// CPU family identifier.
+    pub family: Option<u32>,
+    /// CPU model identifier.
+    pub model: Option<u32>,
+    /// CPU stepping identifier.
+    pub stepping: Option<u32>,
+    /// CPU microcode revision, when exposed by the kernel.
+    pub microcode: Option<String>,
 }
 
 impl CpuDetails {

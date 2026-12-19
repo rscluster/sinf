@@ -24,7 +24,7 @@ impl Serialize for crate::NetworkData {
         serialize_struct!(
             serializer,
             "NetworkData",
-            18,
+            28,
             "received" => self.received(),
             "total_received" => self.total_received(),
             "transmitted" => self.transmitted(),
@@ -43,6 +43,16 @@ impl Serialize for crate::NetworkData {
             "transmit_link_speed" => self.transmit_link_speed(),
             "receive_link_speed" => self.receive_link_speed(),
             "operational_state" => self.operational_state(),
+            "duplex" => self.duplex(),
+            "carrier" => self.carrier(),
+            "carrier_changes" => self.carrier_changes(),
+            "rx_dropped" => self.rx_dropped(),
+            "tx_dropped" => self.tx_dropped(),
+            "rx_multicast" => self.rx_multicast(),
+            "tx_multicast" => self.tx_multicast(),
+            "collisions" => self.collisions(),
+            "rx_fifo_errors" => self.rx_fifo_errors(),
+            "tx_fifo_errors" => self.tx_fifo_errors(),
         )
     }
 }

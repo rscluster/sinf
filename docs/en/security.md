@@ -41,8 +41,13 @@ Relevant risks:
   requires administrator privileges. The library reports the socket count and
   leaves byte counters at zero when collection cannot be enabled.
 - GitHub Actions run with `contents: read` by default and are pinned by commit SHA.
-- A monthly workflow runs `cargo audit`, `cargo deny` and the security test suite.
-- Dependabot watches Cargo and GitHub Actions dependencies.
+- The security workflow runs on every push and pull request to `main` and
+  monthly. It audits the committed `Cargo.lock` as-is with
+  `cargo audit --deny warnings` and
+  `cargo deny check advisories bans licenses sources` (yanked crates denied),
+  runs the security test suite (`cargo test --locked --features serde --test security`)
+  and runs the fuzz job.
+- Dependabot watches Cargo and GitHub Actions dependencies (targeting `dev`).
 
 ## Maturity and limits
 
@@ -51,8 +56,8 @@ Hardware inventory is implemented by the Linux backend on Linux and Android
 and Win32. Windows inventory may expose serial numbers, asset tags and monitor
 IDs; redact them before logging. macOS, iOS, FreeBSD and NetBSD return
 `Error::Unsupported`.
-FFI-backed platform code still needs platform-specific review and CI coverage. GitHub Actions are referenced by version tags; pinning
-them to commit SHAs is now applied in this repository.
+FFI-backed platform code still needs platform-specific review. GitHub Actions
+are pinned by commit SHA.
 
 ## Reporting
 

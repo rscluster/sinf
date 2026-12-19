@@ -175,11 +175,9 @@ fn parse_memory_device(formatted: &[u8], strings: &[String]) -> Option<MemoryDev
         return None;
     }
     let raw_size = u16::from_le_bytes([formatted[0x0c], formatted[0x0d]]);
-    if raw_size == 0 {
-        return None;
-    }
+    let is_populated = raw_size != 0;
     let size_bytes = match raw_size {
-        0xffff => None,
+        0 | 0xffff => None,
         0x7fff if formatted.len() >= 0x20 => {
             let mb = u32::from_le_bytes([
                 formatted[0x1c],
@@ -194,7 +192,8 @@ fn parse_memory_device(formatted: &[u8], strings: &[String]) -> Option<MemoryDev
     };
     let speed_mts = formatted
         .get(0x15..0x17)
-        .map(|v| u16::from_le_bytes([v[0], v[1]]) as u32);
+        .map(|v| u16::from_le_bytes([v[0], v[1]]) as u32)
+        .filter(|value| *value != 0);
     let configured_speed_mts = formatted
         .get(0x20..0x22)
         .map(|v| u16::from_le_bytes([v[0], v[1]]) as u32)
@@ -208,6 +207,7 @@ fn parse_memory_device(formatted: &[u8], strings: &[String]) -> Option<MemoryDev
         bank: formatted
             .get(0x11)
             .and_then(|index| string_at(strings, *index as usize)),
+        is_populated,
         size_bytes,
         speed_mts,
         configured_speed_mts,
@@ -332,10 +332,32 @@ mod tests {
         let device = &devices[0];
         assert_eq!(device.locator.as_deref(), Some("DIMM0"));
         assert_eq!(device.bank.as_deref(), Some("BANK0"));
+        assert!(device.is_populated);
         assert_eq!(device.size_bytes, Some(16 * 1024 * 1024));
         assert_eq!(device.memory_type.as_deref(), Some("DDR4"));
         assert_eq!(device.manufacturer.as_deref(), Some("Samsung"));
         assert_eq!(device.serial.as_deref(), Some("SN123"));
         assert_eq!(device.part_number.as_deref(), Some("PN42"));
+    }
+
+    #[test]
+    fn parses_empty_memory_slot() {
+        let mut data = vec![0u8; 0x28];
+        data[0] = 17;
+        data[1] = 0x28;
+        data[0x0c] = 0;
+        data[0x0d] = 0;
+        data[0x10] = 1;
+        data[0x11] = 2;
+        let strings = b"DIMM1\0BANK1\0\0";
+        data.extend_from_slice(strings);
+        let devices = parse_memory_devices(&data);
+        assert_eq!(devices.len(), 1);
+        let device = &devices[0];
+        assert!(!device.is_populated);
+        assert_eq!(device.size_bytes, None);
+        assert_eq!(device.locator.as_deref(), Some("DIMM1"));
+        assert_eq!(device.bank.as_deref(), Some("BANK1"));
+        assert_eq!(device.speed_mts, None);
     }
 }
