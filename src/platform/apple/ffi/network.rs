@@ -191,18 +191,14 @@ unsafe fn parse_neighbor_message(message: &[u8]) -> Option<RawNeighbor> {
                 match family {
                     AF_INET if sa_len >= size_of::<sockaddr_in>() => {
                         // SAFETY: Checked that the message contains a full `sockaddr_in`.
-                        let sin = unsafe {
-                            ptr::read_unaligned(addr_ptr.cast::<sockaddr_in>())
-                        };
+                        let sin = unsafe { ptr::read_unaligned(addr_ptr.cast::<sockaddr_in>()) };
                         ip = Some(IpAddr::V4(Ipv4Addr::from(
                             sin.sin_addr.s_addr.to_ne_bytes(),
                         )));
                     }
                     AF_INET6 if sa_len >= size_of::<sockaddr_in6>() => {
                         // SAFETY: Checked that the message contains a full `sockaddr_in6`.
-                        let sin6 = unsafe {
-                            ptr::read_unaligned(addr_ptr.cast::<sockaddr_in6>())
-                        };
+                        let sin6 = unsafe { ptr::read_unaligned(addr_ptr.cast::<sockaddr_in6>()) };
                         ip = Some(IpAddr::V6(Ipv6Addr::from(sin6.sin6_addr.s6_addr)));
                     }
                     _ => {}
@@ -226,10 +222,7 @@ unsafe fn parse_neighbor_message(message: &[u8]) -> Option<RawNeighbor> {
                     // SAFETY: The bounds above ensure the link-layer address lies
                     // inside the current sockaddr and inside the message.
                     let data = unsafe {
-                        std::slice::from_raw_parts(
-                            addr_ptr.add(data_offset + name_len),
-                            addr_len,
-                        )
+                        std::slice::from_raw_parts(addr_ptr.add(data_offset + name_len), addr_len)
                     };
                     let mut mac = [0u8; 6];
                     mac.copy_from_slice(data);
@@ -298,17 +291,13 @@ pub(crate) fn raw_neighbors() -> Vec<RawNeighbor> {
     let header_size = size_of::<rt_msghdr>();
     while offset + header_size <= buf.len() {
         // SAFETY: Bounds were checked above.
-        let rtm = unsafe {
-            ptr::read_unaligned(buf.as_ptr().add(offset).cast::<rt_msghdr>())
-        };
+        let rtm = unsafe { ptr::read_unaligned(buf.as_ptr().add(offset).cast::<rt_msghdr>()) };
         let msg_len = usize::from(rtm.rtm_msglen);
         if msg_len < header_size || offset + msg_len > buf.len() {
             break;
         }
         // SAFETY: The slice is bounded by the message length obtained from the kernel.
-        if let Some(neighbor) =
-            unsafe { parse_neighbor_message(&buf[offset..offset + msg_len]) }
-        {
+        if let Some(neighbor) = unsafe { parse_neighbor_message(&buf[offset..offset + msg_len]) } {
             neighbors.push(neighbor);
         }
         offset += msg_len;

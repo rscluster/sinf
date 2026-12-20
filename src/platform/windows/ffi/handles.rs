@@ -102,8 +102,10 @@ fn query_handles() -> Option<Vec<u64>> {
         return None;
     }
 
-    let mut buffer = vec![0u64; (length as usize).div_ceil(8) + 16];
-    for _ in 0..4 {
+    // Leave generous headroom because the system-wide handle table can grow
+    // between the sizing call and the actual query.
+    let mut buffer = vec![0u64; (length as usize).div_ceil(8) + 1024];
+    for _ in 0..8 {
         let status = unsafe {
             NtQuerySystemInformation(
                 SYSTEM_INFORMATION_CLASS(SYSTEM_EXTENDED_HANDLE_INFORMATION),
@@ -118,7 +120,7 @@ fn query_handles() -> Option<Vec<u64>> {
         if status != STATUS_INFO_LENGTH_MISMATCH || length == 0 {
             return None;
         }
-        buffer.resize((length as usize).div_ceil(8) + 16, 0);
+        buffer.resize((length as usize).div_ceil(8) + 1024, 0);
     }
     None
 }
