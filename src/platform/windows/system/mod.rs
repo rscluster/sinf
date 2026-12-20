@@ -41,9 +41,11 @@ mod inner;
 mod memory;
 mod memory_details;
 mod process;
+mod virtualization;
 
 pub(crate) use self::cpu_details::cpu_details;
 pub(crate) use self::memory_details::memory_details;
+pub(crate) use self::virtualization::virtualization;
 
 fn get_now() -> u64 {
     SystemTime::now()

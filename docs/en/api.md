@@ -60,11 +60,12 @@ USB devices to the list.
 
 Hardware inventory is implemented by the Linux backend on Linux and Android
 through sysfs/procfs, and by the Windows backend through SMBIOS, SetupAPI and
-Win32. Android support is best effort because DMI, EDID and hwmon sources are
-often absent. Windows leaves firmware sections empty when the hypervisor omits
-them (for example, `board` when SMBIOS type 2 is missing). macOS, iOS, FreeBSD
-and NetBSD return `Error::Unsupported`. Missing permissions or drivers produce
-empty fields or lists, not hard failures.
+Win32 (including battery-class power supplies, ACPI thermal trip points, PCIe
+link properties and NUMA node). Android support is best effort because DMI,
+EDID and hwmon sources are often absent. Windows leaves firmware sections empty
+when the hypervisor omits them (for example, `board` when SMBIOS type 2 is
+missing). macOS, iOS, FreeBSD and NetBSD return `Error::Unsupported`. Missing
+permissions or drivers produce empty fields or lists, not hard failures.
 
 ## System
 
@@ -99,16 +100,20 @@ operations. Tasks (threads) are excluded by default; enable them with
 `ProcessRefreshKind::with_tasks()`. `Cpu` exposes name, brand, vendor, frequency and usage.
 
 On Linux and Android, `Process` also exposes `open_files_list`, `priority`,
-`nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`
-and `network_usage`. Windows implements `open_files_list` (handle enumeration),
-`priority`, an approximate `nice`, `affinity`, `io`, `security_context` (token
-integrity level) and `network_usage`; `namespaces` and `socket_inodes` return
-`None`. `network_usage` is TCP-only: Linux/Android read `TCP_INFO`; Windows uses
-TCP extended statistics, where enabling byte collection normally requires
-administrator privileges (`tcp_sockets` is still populated). UDP and Unix
-socket traffic are not included. `tasks` is available on Linux, Android,
-Windows, macOS, FreeBSD and NetBSD. `thread_kind` is only meaningful on Linux
-and Android, where tasks are exposed as thread processes.
+`nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`,
+`network_usage`, `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`,
+`oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`,
+`cgroup_path` and `cgroup`. Windows implements `open_files_list` (handle
+enumeration), `priority`, an approximate `nice`, `affinity`, `io`,
+`security_context` (token integrity level), `network_usage`,
+`supplementary_groups` (token group SIDs) and `thread_count` (Toolhelp);
+`namespaces`, `socket_inodes`, the resource-limit/security fields and cgroup
+methods return `None`. `network_usage` is TCP-only: Linux/Android read
+`TCP_INFO`; Windows uses TCP extended statistics, where enabling byte collection
+normally requires administrator privileges (`tcp_sockets` is still populated).
+UDP and Unix socket traffic are not included. `tasks` is available on Linux,
+Android, Windows, macOS, FreeBSD and NetBSD. `thread_kind` is only meaningful on
+Linux and Android, where tasks are exposed as thread processes.
 
 Refresh kinds select what is refreshed. Start at `nothing` and add only what is
 needed; `everything` refreshes all supported fields.
@@ -133,10 +138,11 @@ power.
 The extended snapshot is read from `/proc/cpuinfo` and `/sys` on Linux and
 Android. Per-CPU temperatures are mapped from `coretemp`/PECI labels when the
 driver exposes them; package power uses RAPL or hwmon. Windows reads CPUID,
-`GetLogicalProcessorInformationEx` and `CallNtPowerInformation`, and optionally
-the ACPI thermal-zone temperature; governors, per-CPU temperature and package
-power remain `None`. Other platforms return the per-CPU list built from the
-basic CPU data with the remaining extended fields empty.
+`GetLogicalProcessorInformationEx` and `CallNtPowerInformation`, CPU
+vendor/model/family/stepping and microcode, and optionally the ACPI thermal-zone
+temperature; per-CPU temperature and package power remain `None`. Other
+platforms return the per-CPU list built from the basic CPU data with the
+remaining extended fields empty.
 
 ## Collections
 
@@ -191,13 +197,16 @@ two refreshes; total counters (`total_received`, ...) are accumulated.
 `MacAddr` and `IpNetwork` parse from strings and implement `Display`.
 `InterfaceOperationalState` mirrors the RFC 2863 interface states.
 
-On Linux, Android and Windows, `Networks::routes`, `Networks::dns_servers` and
-`Networks::connections` expose IPv4/IPv6 routes, configured DNS servers and open
-TCP/UDP sockets; Linux/Android also list Unix sockets. `NetworkData::wireless`
-returns SSID, signal, quality and frequency through nl80211/wireless extensions
-on Linux/Android and the WLAN API on Windows. Windows has no socket inodes or
-numeric UIDs, so `inode` is `0` and `uid` is `None`. Other platforms return
-empty collections or `None`.
+On Linux, Android and Windows, `Networks::routes`, `Networks::dns_servers`,
+`Networks::connections` and `Networks::neighbors` expose IPv4/IPv6 routes,
+configured DNS servers, open TCP/UDP sockets and ARP/NDP neighbours (Linux/Android
+also list Unix sockets). `NetworkData` also exposes `duplex`, `carrier`,
+`carrier_changes` and dropped/multicast/collision/FIFO counters; Windows fills
+`carrier` and the dropped counters from `MIB_IF_ROW2` and leaves the rest
+`None`/`0`. `NetworkData::wireless` returns SSID, signal, quality and frequency
+through nl80211/wireless extensions on Linux/Android and the WLAN API on
+Windows. Windows has no socket inodes or numeric UIDs, so `inode` is `0` and
+`uid` is `None`. Other platforms return empty collections or `None`.
 
 ## Users and groups
 

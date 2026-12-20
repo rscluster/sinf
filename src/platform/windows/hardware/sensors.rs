@@ -1,8 +1,8 @@
 use crate::hardware::{Sensor, SensorKind};
-use crate::sys::component::current_temperature;
+use crate::sys::component::thermal_zone_limits;
 
 pub(super) fn load() -> Vec<Sensor> {
-    let Some(value) = current_temperature() else {
+    let Some((value, critical, passive)) = thermal_zone_limits() else {
         return Vec::new();
     };
     vec![Sensor {
@@ -12,8 +12,8 @@ pub(super) fn load() -> Vec<Sensor> {
         kind: SensorKind::Temperature,
         value,
         min: None,
-        max: None,
-        critical: None,
+        max: passive,
+        critical,
         alarm: None,
     }]
 }

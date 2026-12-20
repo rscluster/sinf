@@ -105,7 +105,8 @@ impl NetworkData {
 
     /// Returns whether the link has carrier, when the platform reports it.
     ///
-    /// Available on Linux and Android.
+    /// Available on Linux, Android and Windows. Windows derives this from the
+    /// interface's `MediaConnectState` and returns `None` when it is unknown.
     pub fn carrier(&self) -> Option<bool> {
         self.inner.carrier()
     }
@@ -119,14 +120,14 @@ impl NetworkData {
 
     /// Returns the number of received packets dropped by the interface.
     ///
-    /// Available on Linux and Android.
+    /// Available on Linux, Android and Windows (`InDiscards`).
     pub fn rx_dropped(&self) -> u64 {
         self.inner.rx_dropped()
     }
 
     /// Returns the number of transmitted packets dropped by the interface.
     ///
-    /// Available on Linux and Android.
+    /// Available on Linux, Android and Windows (`OutDiscards`).
     pub fn tx_dropped(&self) -> u64 {
         self.inner.tx_dropped()
     }

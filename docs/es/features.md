@@ -59,13 +59,17 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
   wireless, namespaces y etiquetas de seguridad) están implementados en Linux
   y Android. Los campos SMART nativos normalmente requieren root o acceso
   equivalente al dispositivo crudo. Windows implementa un subconjunto nativo:
-  caché de memoria, flags/topología/cachés/frecuencia de CPU, gobernador y
-  frecuencia mínima desde el plan de energía, particiones, salud/SMART,
-  opciones de montaje, contadores de I/O, rutas, DNS, sockets TCP/UDP, wireless
-  (WLAN), prioridad/nice/afinidad/I/O/lista de ficheros abiertos de procesos,
-  nivel de integridad del token y estadísticas extendidas TCP. Los campos no
-  soportados devuelven valores básicos, colecciones vacías o `None`. macOS,
-  iOS, FreeBSD y NetBSD usan el fallback básico.
+  caché de memoria, flags/topología/cachés/frecuencia de CPU, identidad de CPU
+  y microcódigo, detección de virtualización, gobernador y frecuencia mínima
+  desde el plan de energía, particiones, salud/SMART, opciones de montaje,
+  contadores de I/O, rutas, DNS, sockets TCP/UDP, wireless (WLAN), vecinos
+  ARP/NDP, carrier/descartes de enlace, prioridad/nice/afinidad/I/O/lista de
+  ficheros abiertos de procesos, nivel de integridad del token, SID de grupos
+  del token, número de hilos y estadísticas extendidas TCP, además de detalles
+  de suministro de batería, puntos de disparo térmico ACPI, propiedades de
+  enlace PCIe y nodo NUMA. Los campos no soportados devuelven valores básicos,
+  colecciones vacías o `None`. macOS, iOS, FreeBSD y NetBSD usan el fallback
+  básico.
 - **El uso de red por proceso** es solo TCP. Linux/Android leen `TCP_INFO`;
   Windows usa estadísticas extendidas TCP, donde la recolección de bytes
   normalmente requiere privilegios de administrador. No incluye tráfico UDP ni

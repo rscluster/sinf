@@ -200,3 +200,33 @@ pub(crate) fn get_reg_value_u32(path: &str, field_name: &str) -> Option<[u8; 4]>
             .ok()
     }
 }
+
+pub(crate) fn get_reg_binary_value(path: &str, field_name: &str) -> Option<Vec<u8>> {
+    let c_path = utf16_str(path);
+    let c_field_name = utf16_str(field_name);
+
+    unsafe {
+        let new_key = RegKey::open(HKEY_LOCAL_MACHINE, &c_path)?;
+        let mut buf_type = REG_NONE;
+        let mut buf_len = 0u32;
+        let _ = RegQueryValueExW(
+            new_key.0,
+            PCWSTR::from_raw(c_field_name.as_ptr()),
+            None,
+            Some(&mut buf_type),
+            None,
+            Some(&mut buf_len),
+        );
+        if buf_len == 0 || buf_len > 1024 {
+            return None;
+        }
+
+        let mut buf = vec![0u8; buf_len as usize];
+        let mut read_len = buf_len;
+        new_key
+            .get_value(&c_field_name, &mut buf, &mut read_len)
+            .ok()?;
+        buf.truncate(read_len as usize);
+        Some(buf)
+    }
+}

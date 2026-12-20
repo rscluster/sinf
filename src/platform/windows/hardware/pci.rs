@@ -34,11 +34,11 @@ fn parse_device(device: &DeviceEntry) -> Option<PciDevice> {
         subsystem_device_id: subsystem.1,
         revision,
         driver: device.driver.clone(),
-        current_link_speed_gtps: None,
-        current_link_width: None,
-        max_link_speed_gtps: None,
-        max_link_width: None,
-        numa_node: None,
+        current_link_speed_gtps: device.current_link_speed_gtps,
+        current_link_width: device.current_link_width,
+        max_link_speed_gtps: device.max_link_speed_gtps,
+        max_link_width: device.max_link_width,
+        numa_node: device.numa_node,
         iommu_group: None,
     })
 }

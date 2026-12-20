@@ -25,6 +25,12 @@ fn memory_and_cpu_details_do_not_panic() {
         assert!(!cpu.flags.is_empty());
         assert!(!cpu.sockets.is_empty());
         assert!(!cpu.caches.is_empty());
+        assert!(cpu.vendor_id.is_some());
+        assert!(cpu.model_name.is_some());
+        assert!(cpu.family.is_some());
+        assert!(cpu.model.is_some());
+        assert!(cpu.stepping.is_some());
+        assert!(cpu.microcode.is_some());
     }
 }
 
@@ -56,6 +62,12 @@ fn process_extended_information_does_not_panic() {
         assert!(process.io().is_some());
         assert!(process.open_files_list().is_some());
         assert!(process.security_context().is_some());
+        assert!(process.thread_count().is_some_and(|count| count >= 1));
+        assert!(
+            process
+                .supplementary_groups()
+                .is_some_and(|groups| !groups.is_empty())
+        );
     }
 }
 
@@ -89,8 +101,14 @@ fn network_details_do_not_panic() {
     let _ = networks.routes();
     let _ = networks.dns_servers();
     let _ = networks.connections();
+    let _ = networks.neighbors();
     for data in networks.values() {
         let _ = data.wireless();
+        let _ = data.duplex();
+        let _ = data.carrier();
+        let _ = data.carrier_changes();
+        let _ = data.rx_dropped();
+        let _ = data.tx_dropped();
     }
 }
 

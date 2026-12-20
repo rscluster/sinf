@@ -13,7 +13,7 @@ use windows::Win32::NetworkManagement::IpHelper::{
 use windows::Win32::NetworkManagement::Ndis::{
     IF_OPER_STATUS, IfOperStatusDormant, IfOperStatusDown, IfOperStatusLowerLayerDown,
     IfOperStatusNotPresent, IfOperStatusTesting, IfOperStatusUnknown, IfOperStatusUp,
-    MediaConnectStateDisconnected,
+    MediaConnectStateConnected, MediaConnectStateDisconnected,
 };
 use windows::Win32::Networking::WinSock::SOCKET_ADDRESS;
 use windows::Win32::Networking::WinSock::{
@@ -199,12 +199,27 @@ pub(crate) struct InterfaceRow {
     pub(crate) out_packets: u64,
     pub(crate) in_errors: u64,
     pub(crate) out_errors: u64,
+    pub(crate) in_discards: u64,
+    pub(crate) out_discards: u64,
+    pub(crate) carrier: Option<bool>,
     pub(crate) mtu: u32,
     pub(crate) transmit_link_speed: u64,
     pub(crate) receive_link_speed: u64,
     pub(crate) physical_address_length: u32,
     pub(crate) connected: bool,
     pub(crate) oper_status: InterfaceOperationalState,
+}
+
+fn media_connect_state(
+    value: windows::Win32::NetworkManagement::Ndis::NET_IF_MEDIA_CONNECT_STATE,
+) -> Option<bool> {
+    if value == MediaConnectStateConnected {
+        Some(true)
+    } else if value == MediaConnectStateDisconnected {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 fn interface_id(row: &MIB_IF_ROW2) -> Vec<u16> {
@@ -257,6 +272,9 @@ pub(crate) fn interface_rows() -> Option<Vec<InterfaceRow>> {
                 out_packets: row.OutUcastPkts.saturating_add(row.OutNUcastPkts),
                 in_errors: row.InErrors,
                 out_errors: row.OutErrors,
+                in_discards: row.InDiscards,
+                out_discards: row.OutDiscards,
+                carrier: media_connect_state(row.MediaConnectState),
                 mtu: row.Mtu,
                 transmit_link_speed: row.TransmitLinkSpeed,
                 receive_link_speed: row.ReceiveLinkSpeed,

@@ -2,11 +2,20 @@ use std::collections::{HashMap, hash_map};
 use std::ffi::OsString;
 
 use crate::NetworkData;
-use crate::platform::network_data::{NetworkDataInner, NetworkSnapshot};
+use crate::platform::network_data::{LinkDetails, NetworkDataInner, NetworkSnapshot};
 use crate::sys::ffi::network::{InterfaceRow, interface_rows};
 
 fn link_speed(value: u64) -> Option<u64> {
     (value != 0).then_some(value)
+}
+
+fn link_details(row: &InterfaceRow) -> LinkDetails {
+    LinkDetails {
+        carrier: row.carrier,
+        rx_dropped: row.in_discards,
+        tx_dropped: row.out_discards,
+        ..LinkDetails::default()
+    }
 }
 
 fn snapshot(row: &InterfaceRow) -> NetworkSnapshot {
@@ -93,6 +102,7 @@ pub(super) fn refresh_from_table(
         let transmit_link_speed = link_speed(row.transmit_link_speed);
         let receive_link_speed = link_speed(row.receive_link_speed);
         let operational_state = row.oper_status;
+        let details = link_details(row);
 
         match interfaces.entry(row.name.clone()) {
             hash_map::Entry::Occupied(mut entry) => {
@@ -103,17 +113,18 @@ pub(super) fn refresh_from_table(
                     receive_link_speed,
                     operational_state,
                 );
+                entry.get_mut().inner.set_link_details(details);
             }
             hash_map::Entry::Vacant(entry) => {
-                entry.insert(NetworkData {
-                    inner: NetworkDataInner::new(
-                        snapshot,
-                        mtu,
-                        transmit_link_speed,
-                        receive_link_speed,
-                        operational_state,
-                    ),
-                });
+                let mut inner = NetworkDataInner::new(
+                    snapshot,
+                    mtu,
+                    transmit_link_speed,
+                    receive_link_speed,
+                    operational_state,
+                );
+                inner.set_link_details(details);
+                entry.insert(NetworkData { inner });
             }
         }
     }

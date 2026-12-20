@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use crate::sys::ffi::network::dns_servers as ffi_dns_servers;
 use crate::sys::ffi::network_details;
 use crate::sys::parallel;
-use crate::{Connection, Route};
+use crate::{Connection, Neighbor, Route};
 
 pub(crate) fn routes() -> Vec<Route> {
     let (ipv4, ipv6) = parallel::join(network_details::routes_v4, network_details::routes_v6);
@@ -27,4 +27,11 @@ pub(crate) fn connections() -> Vec<Connection> {
         |source| source(),
     );
     sources.into_iter().flatten().collect()
+}
+
+pub(crate) fn neighbors() -> Vec<Neighbor> {
+    let (ipv4, ipv6) = parallel::join(network_details::neighbors_v4, network_details::neighbors_v6);
+    let mut neighbors = ipv4;
+    neighbors.extend(ipv6);
+    neighbors
 }

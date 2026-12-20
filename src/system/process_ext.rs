@@ -289,11 +289,13 @@ impl Process {
 
     /// Returns the supplementary group IDs of the process.
     ///
-    /// Parsed from `Groups` in `/proc/<pid>/status`. Only available on Linux
-    /// and Android; other platforms return `None`.
+    /// On Linux and Android this is parsed from `Groups` in
+    /// `/proc/<pid>/status`. On Windows it returns the SIDs of the groups in
+    /// the process token (excluding deny-only groups). Other platforms return
+    /// `None`.
     pub fn supplementary_groups(&self) -> Option<Vec<Gid>> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => {
+            any(target_os = "linux", target_os = "android", windows) => {
                 self.inner.supplementary_groups()
             }
             _ => None,
@@ -302,11 +304,14 @@ impl Process {
 
     /// Returns the number of threads in the process.
     ///
-    /// Parsed from `Threads` in `/proc/<pid>/status`. Only available on Linux
-    /// and Android; other platforms return `None`.
+    /// Parsed from `Threads` in `/proc/<pid>/status` on Linux and Android.
+    /// On Windows it comes from the Toolhelp process snapshot's thread count.
+    /// Other platforms return `None`.
     pub fn thread_count(&self) -> Option<u32> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => self.inner.thread_count(),
+            any(target_os = "linux", target_os = "android", windows) => {
+                self.inner.thread_count()
+            }
             _ => None,
         }
     }

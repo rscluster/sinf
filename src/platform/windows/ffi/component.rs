@@ -9,17 +9,60 @@ use windows::Win32::System::Com::{
     RPC_C_IMP_LEVEL_IMPERSONATE,
 };
 use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
-use windows::Win32::System::Variant::{VARIANT, VariantClear};
+use windows::Win32::System::Variant::{
+    VARIANT, VT_DECIMAL, VT_I2, VT_I4, VT_INT, VT_UI2, VT_UI4, VT_UINT, VariantClear,
+};
 use windows::Win32::System::Wmi::{
-    IEnumWbemClassObject, IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY,
+    IEnumWbemClassObject, IWbemClassObject, IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY,
     WBEM_FLAG_NONSYSTEM_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WbemLocator,
 };
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 const QUERY_TIMEOUT_MS: i32 = 1_000;
 
 macro_rules! bstr {
     ($x:literal) => {{ SysAllocString(w!($x)) }};
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ThermalZoneReading {
+    pub(crate) current: f32,
+    pub(crate) critical: Option<f32>,
+    pub(crate) passive: Option<f32>,
+}
+
+fn tenths_kelvin_to_celsius(raw: u32) -> Option<f32> {
+    if raw == 0 || raw == u32::MAX {
+        return None;
+    }
+    let celsius = raw as f32 / 10.0 - 273.15;
+    ((-50.0..=150.0).contains(&celsius)).then_some(celsius)
+}
+
+unsafe fn get_property_u32(class_obj: &IWbemClassObject, name: PCWSTR) -> Option<u32> {
+    let mut variant = std::mem::MaybeUninit::<VARIANT>::uninit();
+    // `Get` initializes the variant only on success, so an early return is safe.
+    unsafe {
+        class_obj
+            .Get(name, 0, variant.as_mut_ptr(), None, None)
+            .ok()?;
+    }
+    let mut variant = unsafe { variant.assume_init() };
+    let value = unsafe {
+        let inner = &variant.Anonymous.Anonymous;
+        match inner.vt {
+            VT_I4 => Some(inner.Anonymous.lVal as u32),
+            VT_UI4 => Some(inner.Anonymous.ulVal),
+            VT_I2 => Some(inner.Anonymous.iVal as u32),
+            VT_UI2 => Some(inner.Anonymous.uiVal as u32),
+            VT_INT => Some(inner.Anonymous.lVal as u32),
+            VT_UINT => Some(inner.Anonymous.ulVal),
+            VT_DECIMAL => Some(variant.Anonymous.decVal.Anonymous2.Lo64 as u32),
+            _ => None,
+        }
+    };
+    let _ = unsafe { VariantClear(&mut variant) };
+    value
 }
 
 pub(crate) struct Connection {
@@ -150,6 +193,11 @@ impl Connection {
     }
 
     pub(crate) fn temperature(&mut self, get_critical: bool) -> Option<(f32, Option<f32>)> {
+        let reading = self.zone_reading(get_critical)?;
+        Some((reading.current, reading.critical))
+    }
+
+    pub(crate) fn zone_reading(&mut self, include_limits: bool) -> Option<ThermalZoneReading> {
         let enumerator = self.enumerator.take()?;
 
         let mut nb_returned = 0;
@@ -169,36 +217,25 @@ impl Connection {
 
             let _r = class_obj.BeginEnumeration(WBEM_FLAG_NONSYSTEM_ONLY.0);
 
-            let mut variant = std::mem::MaybeUninit::<VARIANT>::uninit();
-            // `Get` initializes the variant only on success, so an early return is safe.
-            class_obj
-                .Get(
-                    w!("CurrentTemperature"),
-                    0,
-                    variant.as_mut_ptr(),
-                    None,
-                    None,
+            let current =
+                tenths_kelvin_to_celsius(get_property_u32(class_obj, w!("CurrentTemperature"))?)?;
+
+            let (critical, passive) = if include_limits {
+                (
+                    get_property_u32(class_obj, w!("CriticalTripPoint"))
+                        .and_then(tenths_kelvin_to_celsius),
+                    get_property_u32(class_obj, w!("PassiveTripPoint"))
+                        .and_then(tenths_kelvin_to_celsius),
                 )
-                .ok()?;
+            } else {
+                (None, None)
+            };
 
-            let mut variant = variant.assume_init();
-
-            // The temperature is given in tenths of a degree Kelvin.
-            let temp = (variant.Anonymous.decVal.Anonymous2.Lo64 / 10) as f32 - 273.15;
-            let _r = VariantClear(&mut variant);
-
-            let mut critical = None;
-            if get_critical {
-                class_obj
-                    .Get(w!("CriticalTripPoint"), 0, &mut variant, None, None)
-                    .ok()?;
-
-                // The temperature is given in tenths of a degree Kelvin.
-                critical = Some((variant.Anonymous.decVal.Anonymous2.Lo64 / 10) as f32 - 273.15);
-                let _r = VariantClear(&mut variant);
-            }
-
-            Some((temp, critical))
+            Some(ThermalZoneReading {
+                current,
+                critical,
+                passive,
+            })
         }
     }
 }

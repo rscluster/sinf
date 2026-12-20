@@ -7,14 +7,19 @@ use std::ptr::{NonNull, null_mut};
 
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
 use windows::Win32::NetworkManagement::IpHelper::{
-    FreeMibTable, GetExtendedTcpTable, GetExtendedUdpTable, GetIpForwardTable2, MIB_IPFORWARD_ROW2,
-    MIB_IPFORWARD_TABLE2, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, MIB_UDP6ROW_OWNER_PID,
-    MIB_UDPROW_OWNER_PID, TCP_TABLE_OWNER_PID_ALL, UDP_TABLE_OWNER_PID,
+    FreeMibTable, GetExtendedTcpTable, GetExtendedUdpTable, GetIpForwardTable2, GetIpNetTable2,
+    MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2, MIB_IPNET_ROW2, MIB_IPNET_TABLE2,
+    MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, MIB_UDP6ROW_OWNER_PID, MIB_UDPROW_OWNER_PID,
+    TCP_TABLE_OWNER_PID_ALL, UDP_TABLE_OWNER_PID,
 };
-use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6, SOCKADDR, SOCKADDR_INET};
+use windows::Win32::NetworkManagement::Ndis::NET_LUID_LH;
+use windows::Win32::Networking::WinSock::{
+    AF_INET, AF_INET6, NL_NEIGHBOR_STATE, NlnsDelay, NlnsIncomplete, NlnsMaximum, NlnsPermanent,
+    NlnsProbe, NlnsReachable, NlnsStale, NlnsUnreachable, SOCKADDR, SOCKADDR_INET,
+};
 
 use crate::sys::ffi::network::get_ip_address_from_socket_address;
-use crate::{Connection, Route};
+use crate::{Connection, MacAddr, Neighbor, NeighborState, Route};
 
 pub(crate) fn routes_v4() -> Vec<Route> {
     routes_for_family(AF_INET)
@@ -61,18 +66,94 @@ fn ip_from_inet(address: &SOCKADDR_INET) -> Option<IpAddr> {
 }
 
 fn interface_alias(row: &MIB_IPFORWARD_ROW2) -> String {
+    interface_alias_luid(&row.InterfaceLuid)
+}
+
+fn interface_alias_luid(luid: &NET_LUID_LH) -> String {
     let mut buffer = [0u16; 256];
     if unsafe {
-        windows::Win32::NetworkManagement::IpHelper::ConvertInterfaceLuidToAlias(
-            &row.InterfaceLuid,
-            &mut buffer,
-        )
+        windows::Win32::NetworkManagement::IpHelper::ConvertInterfaceLuidToAlias(luid, &mut buffer)
     } != ERROR_SUCCESS
     {
         return String::new();
     }
     let len = buffer.iter().position(|&value| value == 0).unwrap_or(0);
     String::from_utf16_lossy(&buffer[..len])
+}
+
+pub(crate) fn neighbors_v4() -> Vec<Neighbor> {
+    neighbors_for_family(AF_INET)
+}
+
+pub(crate) fn neighbors_v6() -> Vec<Neighbor> {
+    neighbors_for_family(AF_INET6)
+}
+
+fn neighbors_for_family(
+    family: windows::Win32::Networking::WinSock::ADDRESS_FAMILY,
+) -> Vec<Neighbor> {
+    let mut table: *mut MIB_IPNET_TABLE2 = null_mut();
+    if unsafe { GetIpNetTable2(family, &mut table) } != ERROR_SUCCESS || table.is_null() {
+        return Vec::new();
+    }
+
+    let mut neighbors = Vec::new();
+    unsafe {
+        let entries = (*table).Table.as_ptr();
+        for index in 0..(*table).NumEntries {
+            let row: &MIB_IPNET_ROW2 = &*entries.add(index as usize);
+            let Some(ip) = ip_from_inet(&row.Address) else {
+                continue;
+            };
+            let Some(state) = neighbor_state(row.State) else {
+                continue;
+            };
+            let interface = interface_alias_luid(&row.InterfaceLuid);
+            neighbors.push(Neighbor {
+                ip,
+                mac_address: neighbor_mac(&row.PhysicalAddress, row.PhysicalAddressLength),
+                interface: (!interface.is_empty()).then_some(interface),
+                state,
+                is_router: (row.Anonymous.Flags & 0x01) != 0,
+            });
+        }
+        FreeMibTable(table as _);
+    }
+    neighbors
+}
+
+fn neighbor_state(state: NL_NEIGHBOR_STATE) -> Option<NeighborState> {
+    if state == NlnsUnreachable {
+        Some(NeighborState::Failed)
+    } else if state == NlnsIncomplete {
+        Some(NeighborState::Incomplete)
+    } else if state == NlnsProbe {
+        Some(NeighborState::Probe)
+    } else if state == NlnsDelay {
+        Some(NeighborState::Delay)
+    } else if state == NlnsStale {
+        Some(NeighborState::Stale)
+    } else if state == NlnsReachable {
+        Some(NeighborState::Reachable)
+    } else if state == NlnsPermanent {
+        Some(NeighborState::Permanent)
+    } else if state == NlnsMaximum {
+        None
+    } else {
+        Some(NeighborState::Other(
+            u16::try_from(state.0).unwrap_or(u16::MAX),
+        ))
+    }
+}
+
+fn neighbor_mac(address: &[u8; 32], length: u32) -> Option<MacAddr> {
+    if length < 6 {
+        return None;
+    }
+    let mac = MacAddr([
+        address[0], address[1], address[2], address[3], address[4], address[5],
+    ]);
+    (!mac.is_unspecified()).then_some(mac)
 }
 
 fn port(value: u32) -> u16 {
@@ -302,8 +383,12 @@ pub(crate) fn udp_connections_v6() -> Vec<Connection> {
 
 #[cfg(test)]
 mod tests {
-    use super::{connection_address, ipv4, port, tcp_state};
+    use super::{connection_address, ipv4, neighbor_mac, neighbor_state, port, tcp_state};
     use std::net::{IpAddr, Ipv4Addr};
+    use windows::Win32::Networking::WinSock::{
+        NL_NEIGHBOR_STATE, NlnsDelay, NlnsIncomplete, NlnsMaximum, NlnsPermanent, NlnsProbe,
+        NlnsReachable, NlnsStale, NlnsUnreachable,
+    };
 
     #[test]
     fn ports_are_network_byte_order() {
@@ -327,5 +412,45 @@ mod tests {
         assert_eq!(tcp_state(5), "ESTABLISHED");
         assert_eq!(tcp_state(11), "TIME_WAIT");
         assert_eq!(tcp_state(99), "UNKNOWN");
+    }
+
+    #[test]
+    fn maps_neighbor_states() {
+        use crate::NeighborState;
+
+        assert_eq!(neighbor_state(NlnsUnreachable), Some(NeighborState::Failed));
+        assert_eq!(
+            neighbor_state(NlnsIncomplete),
+            Some(NeighborState::Incomplete)
+        );
+        assert_eq!(neighbor_state(NlnsProbe), Some(NeighborState::Probe));
+        assert_eq!(neighbor_state(NlnsDelay), Some(NeighborState::Delay));
+        assert_eq!(neighbor_state(NlnsStale), Some(NeighborState::Stale));
+        assert_eq!(
+            neighbor_state(NlnsReachable),
+            Some(NeighborState::Reachable)
+        );
+        assert_eq!(
+            neighbor_state(NlnsPermanent),
+            Some(NeighborState::Permanent)
+        );
+        assert_eq!(neighbor_state(NlnsMaximum), None);
+        assert_eq!(
+            neighbor_state(NL_NEIGHBOR_STATE(42)),
+            Some(NeighborState::Other(42))
+        );
+    }
+
+    #[test]
+    fn parses_neighbor_mac_addresses() {
+        let mut bytes = [0u8; 32];
+        bytes[..6].copy_from_slice(&[0x00, 0x11, 0x22, 0x33, 0x44, 0x55]);
+        assert_eq!(
+            neighbor_mac(&bytes, 6).map(|mac| mac.to_string()),
+            Some("00:11:22:33:44:55".to_owned())
+        );
+        assert_eq!(neighbor_mac(&bytes, 0), None);
+        let zeros = [0u8; 32];
+        assert_eq!(neighbor_mac(&zeros, 6), None);
     }
 }

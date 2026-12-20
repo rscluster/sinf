@@ -288,11 +288,12 @@ package power are read from `/proc/cpuinfo` and `/sys` on Linux and Android.
 Per-CPU temperatures are mapped from `coretemp`/PECI labels when the driver
 exposes them; package power uses RAPL or hwmon. Windows reads CPUID flags,
 `GetLogicalProcessorInformationEx` topology/caches, `CallNtPowerInformation`
-frequencies, the active power-scheme name as `governor`, the scheme's throttle
-minimum as `min_frequency_mhz`, and, when available, the ACPI thermal-zone
-temperature. Per-CPU temperature and package power remain `None`. Other
-platforms return the per-CPU list built from the basic CPU data, with the
-remaining extended fields empty.
+frequencies, CPU vendor/model identity, family/model/stepping, the microcode
+revision from the processor registry key, the active power-scheme name as
+`governor`, the scheme's throttle minimum as `min_frequency_mhz`, and, when
+available, the ACPI thermal-zone temperature. Per-CPU temperature and package
+power remain `None`. Other platforms return the per-CPU list built from the
+basic CPU data, with the remaining extended fields empty.
 
 ## Processes
 
@@ -410,6 +411,13 @@ Process extras are primarily Linux and Android, with a native Windows subset:
   transmitted_bytes, tcp_sockets }` on Linux/Android and Windows. Windows uses
   TCP extended statistics; byte collection normally requires administrator
   privileges, while `tcp_sockets` is populated regardless.
+- `supplementary_groups()` returns the process's group list on Linux/Android
+  and the SIDs of the non-deny-only groups in the process token on Windows.
+- `thread_count()` returns the thread count on Linux/Android (from `/proc`) and
+  Windows (from the Toolhelp process snapshot).
+- `limits()`, `capabilities()`, `seccomp_mode()`, `no_new_privs()`,
+  `oom_score()`, `oom_score_adj()`, `cgroup_path()` and `cgroup()` are
+  Linux/Android-only and return `None` on Windows.
 
 `network_usage()` is **TCP-only**. Linux/Android read `TCP_INFO` from the
 IPv4/IPv6 TCP sockets owned by the process; Windows read TCP extended
@@ -561,16 +569,25 @@ parses from `address/prefix` and implements `Display`.
 
 On Linux, Android and Windows, `routes()` returns IPv4/IPv6 `Route` entries with
 `destination`, `gateway`, `interface`, `metric`, `prefix_length` and `flags`;
-`dns_servers()` reads configured DNS servers, and `connections()` returns open
-TCP and UDP (IPv4 and IPv6) sockets. On Linux/Android it also lists Unix sockets.
+`dns_servers()` reads configured DNS servers, `connections()` returns open TCP
+and UDP (IPv4 and IPv6) sockets, and `neighbors()` returns ARP/NDP `Neighbor`
+entries (`ip`, `mac_address`, `interface`, `state`, `is_router`). Linux/Android
+use netlink `RTM_GETNEIGH` with a `/proc/net/arp` fallback; Windows uses
+`GetIpNetTable2` for IPv4 and IPv6. On Linux/Android `connections()` also lists
+Unix sockets.
 `Connection` fields are `protocol`, `local_address`, `remote_address`, `state`,
 `inode` and `uid`. Unix connections use protocol `unix`, a socket path or
 `(unnamed)` as local address, an empty remote address, Unix connection states,
 and `uid: None`. Windows does not expose socket inodes or numeric user IDs, so
-`inode` is `0` and `uid` is `None`. `NetworkData::wireless()` returns
-`WirelessInfo` with `ssid`, `signal_dbm`, `link_quality` and `frequency_mhz`
-through nl80211/wireless extensions on Linux/Android and the WLAN API on Windows.
-Other platforms return empty collections or `None`.
+`inode` is `0` and `uid` is `None`. `NetworkData` also exposes link details:
+`duplex()`, `carrier()`, `carrier_changes()`, dropped/multicast/collision
+counters and FIFO error counters. Linux/Android read them from
+`/sys/class/net`; Windows fills `carrier()` and the dropped counters from
+`MIB_IF_ROW2` and leaves the remaining fields `None`/`0`.
+`NetworkData::wireless()` returns `WirelessInfo` with `ssid`, `signal_dbm`,
+`link_quality` and `frequency_mhz` through nl80211/wireless extensions on
+Linux/Android and the WLAN API on Windows. Other platforms return empty
+collections or `None`.
 
 ## Users and groups
 
@@ -849,13 +866,15 @@ exposes:
 - `board`: SMBIOS type 2. Some hypervisors do not emit type 2, so `board` can
   be `None` even when the rest of the inventory is available.
 - `chassis`: SMBIOS type 3 (vendor, chassis kind, serial, asset tag).
-- `memory_devices`: installed modules from SMBIOS type 17 (locator, bank,
-  size, speed, configured speed, type, form factor, manufacturer, serial and
-  part number).
+- `memory_devices`: installed modules and empty slots from SMBIOS type 17
+  (locator, bank, `is_populated`, size, speed, configured speed, type, form
+  factor, manufacturer, serial and part number).
 - `pci_devices`: present PnP devices with a `PCI\` hardware ID. The address is
   formatted as `0000:bus:device.function`, and vendor/device/subsystem/revision
   are parsed from the hardware ID. `class` is mapped from the Windows device
-  class name when a known mapping exists.
+  class name when a known mapping exists. Current/max PCIe link speed and width
+  and the NUMA node are read from SetupAPI device properties when Windows
+  exposes them; `iommu_group` stays `None` on Windows.
 - `usb_devices`: present PnP devices with a `USB\` hardware ID. VID/PID,
   manufacturer, product description, serial (when exposed in the hardware ID)
   and the raw driver key are reported. USB class/speed are not exposed by the
@@ -863,14 +882,20 @@ exposes:
 - `displays`: `EnumDisplayDevicesW` plus its monitor enumeration. The model and
   PNP manufacturer/product code are read from the monitor ID when available;
   EDID-only fields such as week, year and physical size remain `None`.
-- `batteries`: `GetSystemPowerStatus`; status and charge percentage are
-  reported when a battery exists.
+- `batteries` and `power_supplies`: AC mains status from
+  `GetSystemPowerStatus`, plus system battery details from the Windows battery
+  class device interface (`IOCTL_BATTERY_QUERY_TAG`/`IOCTL_BATTERY_QUERY_INFORMATION`/
+  `IOCTL_BATTERY_QUERY_STATUS`) with a `CallNtPowerInformation` fallback:
+  capacities, voltage, power/current, cycles, chemistry, manufacturer, serial
+  and temperature when the battery exposes them. UPS, USB and wireless supplies
+  are not enumerated on Windows.
 - `storage_devices`: physical drives (`\\.\PhysicalDriveN`) with model,
   serial, firmware, size, removable and rotational flags.
 - `network_devices`: physical interfaces after the same duplicate/virtual
   filter used by `Networks`, with the WLAN flag from the WLAN API.
 - `sensors`: the ACPI thermal zone read through WMI, when the firmware exposes
-  one. VMs commonly have no ACPI thermal zone.
+  one, including critical and passive trip points (`max`/`critical`) when WMI
+  reports them. VMs commonly have no ACPI thermal zone.
 
 SMBIOS and SetupAPI access normally do not require elevation. Some fields are
 simply absent in VMs, containers or minimal images; the inventory is still
@@ -886,6 +911,10 @@ PSI, NUMA, zram, EDAC and huge-page counters stay zero, `None` or empty.
 `cpu_details()` fills:
 
 - `flags` from CPUID (x86/x86_64);
+- `vendor_id`, `model_name`, `family`, `model` and `stepping` from CPUID with a
+  registry (`ProcessorNameString`/`Identifier`) fallback;
+- `microcode` from the `Update Revision` registry value, formatted like Linux
+  `/proc/cpuinfo` (`0x...`);
 - `sockets`, `cores` and `caches` from `GetLogicalProcessorInformationEx`;
 - `per_cpu` with current/max frequency from `CallNtPowerInformation`;
 - `governor` as the active Windows power-scheme name;
@@ -896,6 +925,13 @@ PSI, NUMA, zram, EDAC and huge-page counters stay zero, `None` or empty.
 Per-CPU temperature and package power remain `None`: Windows has no standard
 per-core temperature API, and package power requires vendor drivers/RAPL or
 performance counters that are not universally present.
+
+`System::virtualization()` detects hypervisors from SMBIOS/registry firmware
+strings and the CPUID hypervisor signature (for example `QEMU/KVM`, `VMware`,
+`VirtualBox`, `Microsoft Hyper-V` or `Xen`). Container detection is
+best-effort and checks well-known environment markers (`KUBERNETES_SERVICE_HOST`,
+`DOCKER_CONTAINER`, `CONTAINER_SANDBOX_MOUNT_POINT` and the default Windows
+container user names); everything runs without external commands or daemons.
 
 ### Disks
 
@@ -912,10 +948,15 @@ no inode table or `statvfs`-style inode counts.
 
 `Networks::routes()` uses `GetIpForwardTable2`; `dns_servers()` uses
 `GetAdaptersAddresses`; `connections()` uses `GetExtendedTcpTable` and
-`GetExtendedUdpTable` for IPv4/IPv6. Windows does not expose socket inodes or
-numeric UIDs, so `Connection::inode` is `0` and `Connection::uid` is `None`.
+`GetExtendedUdpTable` for IPv4/IPv6; `neighbors()` uses `GetIpNetTable2` for
+IPv4 and IPv6. Windows does not expose socket inodes or numeric UIDs, so
+`Connection::inode` is `0` and `Connection::uid` is `None`.
 `NetworkData::wireless()` uses the WLAN API (SSID, quality, approximate dBm and
-channel frequency).
+channel frequency). `NetworkData::carrier()` maps `MediaConnectState`, and
+`rx_dropped()`/`tx_dropped()` use `InDiscards`/`OutDiscards` from
+`MIB_IF_ROW2`. Duplex, carrier-change count, multicast-only packet counts,
+collisions and FIFO errors are not exposed by the Windows IP Helper API and
+stay `None`/`0`.
 
 ### Processes
 
@@ -937,8 +978,13 @@ Windows implements `tasks()`, `open_files_list()`, `priority()`, an approximate
   for the process's TCP sockets. Enabling byte collection through
   `SetPerTcpConnectionEStats` normally requires administrator privileges; when
   that fails, the byte counters remain `0`. UDP traffic is not included.
-- `namespaces()` and `socket_inodes()` return `None`; Windows has no Linux-style
-  namespaces or socket inodes.
+- `supplementary_groups()` returns the SIDs of the non-deny-only groups in the
+  process token.
+- `thread_count()` returns the thread count from the Toolhelp process snapshot.
+- `namespaces()`, `socket_inodes()`, `limits()`, `capabilities()`,
+  `seccomp_mode()`, `no_new_privs()`, `oom_score()`, `oom_score_adj()`,
+  `cgroup_path()` and `cgroup()` return `None`; those interfaces are Linux/Android
+  specific. `System::cgroup_details()` also returns `None`.
 
 ### Multithreading
 
@@ -961,12 +1007,12 @@ devices/APIs.
 | Type | Methods |
 |---|---|
 | `System` | `new`, `new_all`, `new_with_specifics`, `refresh_specifics`, `refresh_all`, `refresh_memory`, `refresh_memory_specifics`, `refresh_cpu_usage`, `refresh_cpu_frequency`, `refresh_cpu_list`, `refresh_cpu_all`, `refresh_cpu_specifics`, `refresh_processes`, `refresh_processes_specifics`, `processes`, `process`, `processes_by_name`, `processes_by_exact_name`, `global_cpu_usage`, `cpus`, `total_memory`, `free_memory`, `available_memory`, `used_memory`, `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `memory_details`, `cpu_details`, `uptime`, `boot_time`, `load_average`, `name`, `kernel_version`, `os_version`, `long_os_version`, `distribution_id`, `distribution_id_like`, `kernel_long_version`, `host_name`, `cpu_arch`, `physical_core_count`, `open_files_limit` |
-| `Process` | `kill`, `kill_with`, `kill_and_wait`, `kill_with_and_wait`, `wait`, `name`, `cmd`, `exe`, `pid`, `cgroup_limits`, `environ`, `cwd`, `root`, `memory`, `virtual_memory`, `parent`, `status`, `start_time`, `run_time`, `cpu_usage`, `accumulated_cpu_time`, `disk_usage`, `user_id`, `effective_user_id`, `group_id`, `effective_group_id`, `session_id`, `tasks`, `thread_kind`, `exists`, `open_files`, `open_files_limit`, `gpu_usage`, `gpu_memory`, `open_files_list`, `priority`, `nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`, `network_usage` |
+| `Process` | `kill`, `kill_with`, `kill_and_wait`, `kill_with_and_wait`, `wait`, `name`, `cmd`, `exe`, `pid`, `cgroup_limits`, `environ`, `cwd`, `root`, `memory`, `virtual_memory`, `parent`, `status`, `start_time`, `run_time`, `cpu_usage`, `accumulated_cpu_time`, `disk_usage`, `user_id`, `effective_user_id`, `group_id`, `effective_group_id`, `session_id`, `tasks`, `thread_kind`, `exists`, `open_files`, `open_files_limit`, `gpu_usage`, `gpu_memory`, `open_files_list`, `priority`, `nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`, `network_usage`, `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`, `cgroup_path`, `cgroup` |
 | `Cpu` | `name`, `brand`, `vendor_id`, `frequency`, `usage` |
-| `NetworkData` | `received`, `total_received`, `transmitted`, `total_transmitted`, `packets_received`, `total_packets_received`, `packets_transmitted`, `total_packets_transmitted`, `errors_on_received`, `total_errors_on_received`, `errors_on_transmitted`, `total_errors_on_transmitted`, `mac_address`, `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed`, `operational_state`, `wireless` |
+| `NetworkData` | `received`, `total_received`, `transmitted`, `total_transmitted`, `packets_received`, `total_packets_received`, `packets_transmitted`, `total_packets_transmitted`, `errors_on_received`, `total_errors_on_received`, `errors_on_transmitted`, `total_errors_on_transmitted`, `mac_address`, `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed`, `operational_state`, `duplex`, `carrier`, `carrier_changes`, `rx_dropped`, `tx_dropped`, `rx_multicast`, `tx_multicast`, `collisions`, `rx_fifo_errors`, `tx_fifo_errors`, `wireless` |
 | `Disk` | `kind`, `id`, `name`, `file_system`, `mount_point`, `total_space`, `available_space`, `is_removable`, `is_read_only`, `usage`, `refresh`, `refresh_specifics`, `partitions`, `health`, `inodes`, `mount_options`, `io` |
 | `Disks` | `new`, `new_with_refreshed_list`, `new_with_refreshed_list_specifics`, `refresh`, `refresh_specifics`, `partitions` |
-| `Networks` | `new`, `new_with_refreshed_list`, `refresh`, `routes`, `dns_servers`, `connections` |
+| `Networks` | `new`, `new_with_refreshed_list`, `refresh`, `routes`, `dns_servers`, `neighbors`, `connections` |
 | `Component` / `Components` | `temperature`, `max`, `critical`, `label`, `id`, `refresh`; `Components::{new, new_with_refreshed_list, refresh}` |
 | `Gpu` / `Gpus` | `pci`, `vendor`, `model`, `usage`, `total_memory`, `used_memory`; `Gpus::{new, new_with_refreshed_list, refresh}` |
 | `User` / `Users` | `id`, `group_id`, `name`, `groups`; `Users::{new, new_with_refreshed_list, refresh, get_user_by_id}` |
@@ -991,13 +1037,13 @@ devices/APIs.
 
 | Module | Public items |
 |---|---|
-| `sinf::system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Pid`, `get_current_pid`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `Product`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `RefreshKind`, `UpdateKind`, `CGroupLimits`, `KillError`, `LoadAvg`, `ProcessStatus`, `Signal`, `ThreadKind`, `MINIMUM_CPU_UPDATE_INTERVAL`, `SUPPORTED_SIGNALS` |
+| `sinf::system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Pid`, `get_current_pid`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `ProcessLimit`, `ProcessLimits`, `ProcessCapabilities`, `CGroupDetails`, `CGroupMemory`, `CGroupCpu`, `CGroupPids`, `CGroupIo`, `VirtualizationInfo`, `Product`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `RefreshKind`, `UpdateKind`, `CGroupLimits`, `KillError`, `LoadAvg`, `ProcessStatus`, `Signal`, `ThreadKind`, `MINIMUM_CPU_UPDATE_INTERVAL`, `SUPPORTED_SIGNALS` |
 | `sinf::disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage` |
 | `sinf::component` | `Component`, `Components` |
 | `sinf::gpu` | `Gpu`, `Gpus`, `PCI` |
-| `sinf::network` | `Networks`, `NetworkData`, `MacAddr`, `MacAddrFromStrError`, `IpNetwork`, `IpNetworkFromStrError`, `InterfaceOperationalState`, `Route`, `Connection`, `WirelessInfo` |
+| `sinf::network` | `Networks`, `NetworkData`, `MacAddr`, `MacAddrFromStrError`, `IpNetwork`, `IpNetworkFromStrError`, `InterfaceOperationalState`, `Route`, `Neighbor`, `NeighborState`, `Connection`, `WirelessInfo` |
 | `sinf::user` | `User`, `Users`, `Group`, `Groups` |
-| `sinf::hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
 | `sinf::common` | `DiskUsage`, `Uid`, `Gid`, and `Sid` on Windows |
 | `sinf::prelude` | Convenience re-exports of common types |
 | `sinf::Error` | `Unsupported`, `Io`, `Other` |

@@ -66,6 +66,117 @@ pub(crate) struct SystemInfo {
     pub(crate) num_processors: u32,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CpuidIdentity {
+    pub(crate) vendor_id: Option<String>,
+    pub(crate) model_name: Option<String>,
+    pub(crate) family: Option<u32>,
+    pub(crate) model: Option<u32>,
+    pub(crate) stepping: Option<u32>,
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub(crate) fn cpuid_identity() -> Option<CpuidIdentity> {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::__cpuid;
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::__cpuid;
+
+    let leaf0 = __cpuid(0);
+    let mut vendor_bytes = Vec::with_capacity(12);
+    for value in [leaf0.ebx, leaf0.edx, leaf0.ecx] {
+        vendor_bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let vendor_id = Some(
+        String::from_utf8_lossy(&vendor_bytes)
+            .trim_matches(char::from(0))
+            .trim()
+            .to_owned(),
+    )
+    .filter(|value| !value.is_empty());
+
+    let max_extended = __cpuid(0x8000_0000).eax;
+    let model_name = if max_extended >= 0x8000_0004 {
+        let mut brand_bytes = Vec::with_capacity(48);
+        for leaf in 0x8000_0002u32..=0x8000_0004 {
+            let data = __cpuid(leaf);
+            for value in [data.eax, data.ebx, data.ecx, data.edx] {
+                brand_bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        Some(
+            String::from_utf8_lossy(&brand_bytes)
+                .trim_matches(char::from(0))
+                .trim()
+                .to_owned(),
+        )
+        .filter(|value| !value.is_empty())
+    } else {
+        None
+    };
+
+    let eax = __cpuid(1).eax;
+    let stepping = eax & 0xf;
+    let base_model = (eax >> 4) & 0xf;
+    let base_family = (eax >> 8) & 0xf;
+    let extended_model = (eax >> 16) & 0xf;
+    let extended_family = (eax >> 20) & 0xff;
+    let family = if base_family == 0xf {
+        base_family + extended_family
+    } else {
+        base_family
+    };
+    let model = if base_family == 0x6 || base_family == 0xf {
+        (extended_model << 4) | base_model
+    } else {
+        base_model
+    };
+
+    Some(CpuidIdentity {
+        vendor_id,
+        model_name,
+        family: Some(family),
+        model: Some(model),
+        stepping: Some(stepping),
+    })
+}
+
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+pub(crate) fn cpuid_identity() -> Option<CpuidIdentity> {
+    None
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub(crate) fn hypervisor_signature() -> Option<String> {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::__cpuid;
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::__cpuid;
+
+    let basic = __cpuid(1);
+    if basic.ecx & (1 << 31) == 0 {
+        return None;
+    }
+    if __cpuid(0).eax < 0x4000_0000 {
+        return None;
+    }
+    let leaf = __cpuid(0x4000_0000);
+    let mut signature_bytes = Vec::with_capacity(12);
+    for value in [leaf.ebx, leaf.ecx, leaf.edx] {
+        signature_bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let signature = String::from_utf8_lossy(&signature_bytes)
+        .trim_end_matches('\0')
+        .trim()
+        .to_owned();
+    (!signature.is_empty()).then_some(signature)
+}
+
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+pub(crate) fn hypervisor_signature() -> Option<String> {
+    None
+}
+
 pub(crate) fn system_info() -> SystemInfo {
     use windows::Win32::System::SystemInformation::{
         PROCESSOR_ARCHITECTURE_ALPHA, PROCESSOR_ARCHITECTURE_ALPHA64, PROCESSOR_ARCHITECTURE_AMD64,

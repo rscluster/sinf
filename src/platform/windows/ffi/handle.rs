@@ -10,7 +10,7 @@ use windows::Win32::Storage::FileSystem::{
 pub(crate) struct HandleWrapper(HANDLE);
 
 impl HandleWrapper {
-    #[cfg(any(feature = "system", feature = "disk"))]
+    #[cfg(any(feature = "system", feature = "disk", feature = "hardware"))]
     pub(crate) fn new(handle: HANDLE) -> Option<Self> {
         if handle.is_invalid() {
             None

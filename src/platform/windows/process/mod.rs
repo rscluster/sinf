@@ -57,6 +57,7 @@ pub(crate) struct ProcessInner {
     written_bytes: u64,
     accumulated_cpu_time: u64,
     exists: bool,
+    thread_count: u32,
     tasks_cache: std::sync::OnceLock<Option<std::collections::HashSet<Pid>>>,
     #[cfg(feature = "gpu")]
     gpu_info: GpuInfo,
