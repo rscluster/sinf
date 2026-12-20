@@ -155,12 +155,13 @@ impl Networks {
 
     /// Returns the kernel neighbour (ARP/NDP) table.
     ///
-    /// Available on Linux and Android, which use netlink `RTM_GETNEIGH` and
-    /// fall back to `/proc/net/arp` for IPv4. Other platforms return an empty
-    /// vector.
+    /// Available on Linux, Android and Windows. Linux and Android use netlink
+    /// `RTM_GETNEIGH` with a `/proc/net/arp` fallback for IPv4; Windows queries
+    /// the IPv4 and IPv6 neighbour tables through `GetIpNetTable2`. Other
+    /// platforms return an empty vector.
     pub fn neighbors(&self) -> Vec<Neighbor> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => {
+            any(target_os = "linux", target_os = "android", windows) => {
                 crate::sys::network::neighbors()
             }
             _ => Vec::new(),

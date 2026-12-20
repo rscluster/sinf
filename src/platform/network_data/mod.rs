@@ -113,7 +113,6 @@ impl NetworkDataInner {
         self.updated = true;
     }
 
-    #[allow(dead_code)] // Only called by the Linux/Android backend.
     pub(crate) fn set_link_details(&mut self, link_details: LinkDetails) {
         self.link_details = link_details;
     }

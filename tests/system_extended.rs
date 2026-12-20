@@ -41,7 +41,25 @@ fn process_security_and_cgroup_extensions_do_not_panic() {
         let _ = process.cgroup();
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(windows)]
+    {
+        assert!(process.limits().is_none());
+        assert!(process.capabilities().is_none());
+        assert!(process.seccomp_mode().is_none());
+        assert!(process.no_new_privs().is_none());
+        assert!(process.oom_score().is_none());
+        assert!(process.oom_score_adj().is_none());
+        assert!(
+            process
+                .supplementary_groups()
+                .is_some_and(|groups| !groups.is_empty())
+        );
+        assert!(process.thread_count().is_some_and(|count| count >= 1));
+        assert!(process.cgroup_path().is_none());
+        assert!(process.cgroup().is_none());
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     {
         assert!(process.limits().is_none());
         assert!(process.capabilities().is_none());
@@ -64,23 +82,35 @@ fn system_cgroup_cpu_and_virtualization_extensions_do_not_panic() {
     let _ = system.cgroup_details();
 
     let cpu = system.cpu_details();
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let _ = (
+        &cpu.vendor_id,
+        &cpu.model_name,
+        &cpu.family,
+        &cpu.model,
+        &cpu.stepping,
+        &cpu.microcode,
+    );
+    #[cfg(all(windows, any(target_arch = "x86", target_arch = "x86_64")))]
     {
-        let _ = (
-            cpu.vendor_id,
-            cpu.model_name,
-            cpu.family,
-            cpu.model,
-            cpu.stepping,
-            cpu.microcode,
-        );
+        assert!(cpu.vendor_id.is_some());
+        assert!(cpu.model_name.is_some());
+        assert!(cpu.family.is_some());
+        assert!(cpu.model.is_some());
+        assert!(cpu.stepping.is_some());
+        assert!(cpu.microcode.is_some());
     }
 
     let virtualization = System::virtualization();
-    let _ = (virtualization.hypervisor, virtualization.container);
+    let _ = (&virtualization.hypervisor, &virtualization.container);
 
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     {
         assert_eq!(virtualization, Default::default());
+    }
+    #[cfg(windows)]
+    {
+        // Firmware/CPUID evidence varies between bare metal and VMs; detection
+        // must at least return without panicking.
+        let _ = (&virtualization.hypervisor, &virtualization.container);
     }
 }

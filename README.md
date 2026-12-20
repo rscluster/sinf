@@ -58,14 +58,14 @@ a platform, kernel interface or permission does not expose a value, the field is
 
 | Area | Linux / Android | Windows | macOS / iOS / FreeBSD / NetBSD |
 |---|---|---|---|
-| Power supplies (`Hardware::power_supplies`) | All `/sys/class/power_supply` entries: battery, UPS, mains, USB and wireless, with online/present, capacity, energy, charge, power, voltage, current, time remaining, cycles and temperature | AC mains status and system battery from `GetSystemPowerStatus`; UPS and detailed battery fields are `None` | `hardware` module returns `Error::Unsupported` |
-| hwmon sensors (`Hardware::sensors`) | Temperature, fan, voltage, current, power, humidity, cumulative energy and read-only PWM (0-255), including `min`/`max`/`critical` thresholds and `alarm` | ACPI thermal zone temperature only; new threshold fields are `None` | `hardware` module returns `Error::Unsupported` |
-| Network link details (`NetworkData`) | `duplex`, `carrier`, `carrier_changes`, dropped/multicast/collision and FIFO error counters from `/sys/class/net`; existing link speeds | Existing speed/state/traffic fields; the new Linux sysfs fields are `None`/`0` | Existing backend fields; the new Linux sysfs fields are `None`/`0` |
-| Neighbours (`Networks::neighbors`) | IPv4/IPv6 neighbour table through netlink `RTM_GETNEIGH`, with an IPv4 `/proc/net/arp` fallback | Empty | Empty |
-| Process details (`Process`) | `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`, `cgroup_path` and `cgroup` from `/proc/<pid>` | `None` | `None` |
+| Power supplies (`Hardware::power_supplies`) | All `/sys/class/power_supply` entries: battery, UPS, mains, USB and wireless, with online/present, capacity, energy, charge, power, voltage, current, time remaining, cycles and temperature | AC mains status from `GetSystemPowerStatus`; system battery plus per-device battery-class details (energies, voltage, power/current, cycles, chemistry, temperature) through `IOCTL_BATTERY_QUERY_*` and `CallNtPowerInformation` fallback; UPS/USB/wireless supplies and charge counters are `None` | `hardware` module returns `Error::Unsupported` |
+| hwmon sensors (`Hardware::sensors`) | Temperature, fan, voltage, current, power, humidity, cumulative energy and read-only PWM (0-255), including `min`/`max`/`critical` thresholds and `alarm` | ACPI thermal zone temperature plus critical and passive trip points from WMI when available; humidity, energy, PWM, `min` and `alarm` are `None`/absent | `hardware` module returns `Error::Unsupported` |
+| Network link details (`NetworkData`) | `duplex`, `carrier`, `carrier_changes`, dropped/multicast/collision and FIFO error counters from `/sys/class/net`; existing link speeds | Existing speed/state/traffic fields plus `carrier` and dropped counters (`InDiscards`/`OutDiscards`) from `MIB_IF_ROW2`; `duplex`, `carrier_changes`, multicast, collision and FIFO counters remain `None`/`0` | Existing backend fields; the new Linux sysfs fields are `None`/`0` |
+| Neighbours (`Networks::neighbors`) | IPv4/IPv6 neighbour table through netlink `RTM_GETNEIGH`, with an IPv4 `/proc/net/arp` fallback | IPv4/IPv6 neighbour table through `GetIpNetTable2` with state, MAC, interface alias and router flag | Empty |
+| Process details (`Process`) | `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`, `cgroup_path` and `cgroup` from `/proc/<pid>` | `supplementary_groups` from process token group SIDs and `thread_count` from Toolhelp snapshots; `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, OOM scores, `cgroup_path` and `cgroup` are `None` | `None` |
 | Cgroup details (`System::cgroup_details`, `Process::cgroup`) | Cgroup v2 complete (controllers, memory, CPU, pids, I/O, pressure); cgroup v1 best effort for memory, CPU and pids; v1 I/O accounting is not parsed | `None` | `None` |
-| Inventory extras | SMBIOS memory slots with `is_populated`, PCIe current/max link speed and width, NUMA node, IOMMU group, CPU vendor/model/family/stepping/microcode | SMBIOS memory slots with `is_populated`; PCIe link and CPU identity extras are `None` | `hardware` module returns `Error::Unsupported` |
-| Virtualization (`System::virtualization`) | Best-effort hypervisor detection from DMI strings and container detection from marker files and cgroup paths; no external commands, daemons or sockets | `None` fields | `None` fields |
+| Inventory extras | SMBIOS memory slots with `is_populated`, PCIe current/max link speed and width, NUMA node, IOMMU group, CPU vendor/model/family/stepping/microcode | SMBIOS memory slots with `is_populated`; PCIe current/max link speed and width and NUMA node from SetupAPI device properties when exposed; CPU vendor/model/family/stepping/microcode; IOMMU group is `None` | `hardware` module returns `Error::Unsupported` |
+| Virtualization (`System::virtualization`) | Best-effort hypervisor detection from DMI strings and container detection from marker files and cgroup paths; no external commands, daemons or sockets | Best-effort hypervisor detection from firmware/registry strings and the CPUID hypervisor signature; container detection from well-known environment markers; no external commands, daemons or sockets | `None` fields |
 
 Autonegotiation is deliberately not reported: Linux `/sys/class/net` does not
 expose it and this library does not issue ethtool ioctls. PWM sensor values are
@@ -97,13 +97,15 @@ sinf = "0.1.1"
 Default features: `system`, `disk`, `component`, `gpu`, `network`, `user`, `hardware`.
 Extra features: `serde`, `multithread`, `apple-sandbox`, `linux-tmpfs` and `debug`.
 Extended system, disk, network and process detail methods are implemented on
-Linux and Android, with a native subset on Windows (memory cache, CPU topology/
-caches/flags/frequency, partitions, SMART health, routes, DNS, sockets, wireless,
-process priority/affinity/I/O/integrity, open-file list and TCP statistics).
-Windows hardware inventory uses SMBIOS, SetupAPI and Win32. The new power supply,
-hwmon, network, process, cgroup, PCIe and virtualization details follow the
-platform matrix above. Unsupported fields return basic values, empty collections
-or `None`.
+Linux and Android, with a native subset on Windows (memory cache, CPU identity/
+topology/caches/flags/frequency/microcode, partitions, SMART health, routes,
+DNS, sockets, wireless, neighbour table, link carrier/drop counters, process
+priority/affinity/I/O/integrity/group SIDs/thread count, open-file list and TCP
+statistics). Windows hardware inventory uses SMBIOS, SetupAPI and Win32,
+including battery class details, ACPI thermal trip points, PCIe link properties
+and NUMA node. The new power supply, hwmon, network, process, cgroup, PCIe and
+virtualization details follow the platform matrix above. Unsupported fields
+return basic values, empty collections or `None`.
 
 ## Quick start
 

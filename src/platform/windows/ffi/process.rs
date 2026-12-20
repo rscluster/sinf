@@ -17,8 +17,8 @@ use windows::Win32::Foundation::{
     UNICODE_STRING, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::{
-    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, PSID, TOKEN_MANDATORY_LABEL,
-    TOKEN_QUERY, TOKEN_USER, TokenIntegrityLevel, TokenUser,
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, PSID, TOKEN_GROUPS,
+    TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER, TokenGroups, TokenIntegrityLevel, TokenUser,
 };
 use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -308,16 +308,7 @@ impl<T> Drop for HeapWrap<T> {
 }
 
 pub(crate) fn process_user_sid(handle: &HandleWrapper) -> Option<Vec<u8>> {
-    let mut token = Default::default();
-
-    unsafe {
-        if OpenProcessToken(handle.raw(), TOKEN_QUERY, &mut token).is_err() {
-            sinf_debug!("OpenProcessToken failed");
-            return None;
-        }
-    }
-
-    let token = HandleWrapper::new(token)?;
+    let token = open_process_token(handle)?;
     let mut size = 0;
 
     unsafe {
@@ -341,6 +332,69 @@ pub(crate) fn process_user_sid(handle: &HandleWrapper) -> Option<Vec<u8>> {
         }
 
         sid_ffi::copy_sid((*ptu.0).User.Sid)
+    }
+}
+
+fn open_process_token(handle: &HandleWrapper) -> Option<HandleWrapper> {
+    let mut token = Default::default();
+
+    unsafe {
+        if OpenProcessToken(handle.raw(), TOKEN_QUERY, &mut token).is_err() {
+            sinf_debug!("OpenProcessToken failed");
+            return None;
+        }
+    }
+
+    HandleWrapper::new(token)
+}
+
+pub(crate) fn process_token_groups(handle: &HandleWrapper) -> Option<Vec<Vec<u8>>> {
+    let token = open_process_token(handle)?;
+    let mut size = 0u32;
+
+    unsafe {
+        if let Err(err) = GetTokenInformation(token.raw(), TokenGroups, None, 0, &mut size)
+            && err.code() != ERROR_INSUFFICIENT_BUFFER.to_hresult()
+        {
+            sinf_debug!("GetTokenInformation(TokenGroups) failed: {err:?}");
+            return None;
+        }
+        if size == 0 {
+            return None;
+        }
+
+        // `TOKEN_GROUPS` contains pointers, so keep the buffer aligned.
+        let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+        if GetTokenInformation(
+            token.raw(),
+            TokenGroups,
+            Some(buffer.as_mut_ptr().cast()),
+            size,
+            &mut size,
+        )
+        .is_err()
+        {
+            sinf_debug!(
+                "GetTokenInformation(TokenGroups) failed: {:?}",
+                std::io::Error::last_os_error()
+            );
+            return None;
+        }
+
+        let groups = &*(buffer.as_ptr() as *const TOKEN_GROUPS);
+        let entries = groups.Groups.as_ptr();
+        let mut sids = Vec::with_capacity(groups.GroupCount as usize);
+        for index in 0..groups.GroupCount as usize {
+            let entry = &*entries.add(index);
+            // Skip deny-only groups (`SE_GROUP_USE_FOR_DENY_ONLY` = 0x10).
+            if entry.Attributes & 0x10 != 0 {
+                continue;
+            }
+            if let Some(sid) = sid_ffi::copy_sid(entry.Sid) {
+                sids.push(sid);
+            }
+        }
+        Some(sids)
     }
 }
 

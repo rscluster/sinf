@@ -86,6 +86,18 @@ pub(crate) fn current_temperature() -> Option<f32> {
         .map(|(temperature, _)| temperature)
 }
 
+#[cfg(feature = "hardware")]
+pub(crate) fn thermal_zone_limits() -> Option<(f32, Option<f32>, Option<f32>)> {
+    let mut connection = Connection::new()
+        .and_then(|connection| connection.create_instance())
+        .and_then(|connection| connection.connect_server())
+        .and_then(|connection| connection.set_proxy_blanket())
+        .and_then(|connection| connection.exec_query())?;
+    connection
+        .zone_reading(true)
+        .map(|zone| (zone.current, zone.critical, zone.passive))
+}
+
 pub(crate) struct ComponentsInner {
     pub(crate) components: Vec<Component>,
 }

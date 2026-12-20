@@ -20,6 +20,7 @@ pub enum PowerSupplyKind {
 
 impl PowerSupplyKind {
     /// Maps a raw sysfs `type` value to a power supply kind.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub(crate) fn parse(raw: Option<&str>) -> Self {
         let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
             return Self::Unknown;

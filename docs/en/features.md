@@ -60,11 +60,14 @@ Unsupported targets are rejected at compile time with a clear error.
   namespaces and security labels) are implemented on Linux and Android. Native
   SMART fields normally require root or equivalent raw-device access. Windows
   implements a native subset: memory cache, CPU flags/topology/caches/frequency,
-  power-scheme governor/minimum frequency, partitions, disk health/SMART, mount
-  options, I/O counters, routes, DNS, TCP/UDP sockets, wireless (WLAN), process
-  priority/nice/affinity/I/O/open-file list, token integrity level and TCP
-  extended statistics. Unsupported fields return basic values, empty
-  collections or `None`. macOS, iOS, FreeBSD and NetBSD return the basic
+  CPU identity and microcode, virtualization detection, power-scheme
+  governor/minimum frequency, partitions, disk health/SMART, mount options, I/O
+  counters, routes, DNS, TCP/UDP sockets, wireless (WLAN), ARP/NDP neighbours,
+  link carrier/drop counters, process priority/nice/affinity/I/O/open-file list,
+  token integrity level, token group SIDs, thread count and TCP extended
+  statistics, plus battery-class power supply details, ACPI thermal trip points,
+  PCIe link properties and NUMA node. Unsupported fields return basic values,
+  empty collections or `None`. macOS, iOS, FreeBSD and NetBSD return the basic
   fallback.
 - **Process network usage** is TCP-only. Linux/Android read `TCP_INFO`; Windows
   uses TCP extended statistics, where byte collection normally requires

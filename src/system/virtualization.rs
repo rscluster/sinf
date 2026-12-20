@@ -4,8 +4,10 @@ use super::System;
 ///
 /// On Linux and Android this is inferred from DMI strings and container
 /// markers/cgroup paths without running external commands or contacting
-/// daemons or sockets. Other platforms return the default value with both
-/// fields set to `None`.
+/// daemons or sockets. On Windows hypervisor detection uses firmware strings
+/// from SMBIOS and the registry plus the CPUID hypervisor signature, and
+/// container detection uses well-known environment markers. Other platforms
+/// return the default value with both fields set to `None`.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VirtualizationInfo {
@@ -18,13 +20,15 @@ pub struct VirtualizationInfo {
 impl System {
     /// Detects the hypervisor and container runtime of the current system.
     ///
-    /// This is a best-effort, conservative detection based on Linux/Android
-    /// system evidence (DMI strings and container markers or cgroup paths).
-    /// It never executes external commands or queries daemons or sockets.
-    /// Unsupported platforms return a default value with `None` fields.
+    /// This is a best-effort, conservative detection based on local system
+    /// evidence: DMI strings and container markers or cgroup paths on
+    /// Linux/Android; firmware strings, the CPUID hypervisor signature and
+    /// well-known environment markers on Windows. It never executes external
+    /// commands or queries daemons or sockets. Unsupported platforms return a
+    /// default value with `None` fields.
     pub fn virtualization() -> VirtualizationInfo {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => {
+            any(target_os = "linux", target_os = "android", windows) => {
                 crate::sys::system::virtualization()
             }
             _ => VirtualizationInfo::default(),
