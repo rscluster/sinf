@@ -13,7 +13,6 @@ use objc2_io_kit::{
     kIOPSTypeKey, kIOPSVoltageKey,
 };
 
-
 pub(crate) struct RawPowerSource {
     pub(crate) name: String,
     pub(crate) source_state: Option<String>,
@@ -92,9 +91,9 @@ pub(crate) fn power_sources() -> Option<RawPowerSources> {
     let mut sources = Vec::new();
     for power_source in list.iter() {
         // SAFETY: `blob` and `power_source` come from the matching IOKit.ps calls.
-        let Some(description) = (unsafe {
-            IOPSGetPowerSourceDescription(Some(&*blob), Some(&*power_source))
-        }) else {
+        let Some(description) =
+            (unsafe { IOPSGetPowerSourceDescription(Some(&*blob), Some(&*power_source)) })
+        else {
             continue;
         };
         let Some(name) = get_string(&description, kIOPSNameKey) else {
@@ -121,8 +120,8 @@ pub(crate) fn power_sources() -> Option<RawPowerSources> {
     }
 
     // SAFETY: `blob` is a valid CFTypeRef returned by IOPSCopyPowerSourcesInfo.
-    let providing_type = unsafe { IOPSGetProvidingPowerSourceType(Some(&*blob)) }
-        .map(|value| value.to_string());
+    let providing_type =
+        unsafe { IOPSGetProvidingPowerSourceType(Some(&*blob)) }.map(|value| value.to_string());
 
     Some(RawPowerSources {
         sources,
