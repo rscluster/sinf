@@ -603,7 +603,7 @@ fn test_wait_child() {
     }
     let Ok(mut s) = System::new() else { return };
 
-    let p = start_proc!("300", "WaitChild");
+    let mut p = start_proc!("10", "WaitChild");
 
     let before = std::time::Instant::now();
     let pid = Pid::from_u32(p.id() as _);
@@ -612,9 +612,13 @@ fn test_wait_child() {
     let process = s.process(pid).unwrap();
 
     // Kill the child process.
-    process.kill();
+    let killed = process.kill();
+    if !killed {
+        let _ = p.kill();
+    }
+    assert!(killed, "failed to kill child process {pid}");
     // Waiting for the child process should work.
-    process.wait();
+    assert!(process.wait().is_some());
 
     // The child process should not be present.
     assert_eq!(
