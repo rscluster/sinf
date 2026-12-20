@@ -48,8 +48,12 @@ Los módulos de plataforma son jerárquicos y se dividen por responsabilidad:
   `ffi/{system,process}.rs`.
 - `freebsd/`, `netbsd/`: lógica en `disk/`, `network`, `process`, `system/`,
   `cpu`; bindings sysctl/kvm/ioctl en `ffi/{disk,network,process,system,utils}.rs`.
-- `linux/`: lógica en `cpu/`, `disk/`, `gpu/`, `network/`, `process/`,
-  `system/`, `hardware/`; bindings crudos en `ffi/{disk,netlink,process,smart,system,wireless}.rs`
+- `linux/`: lógica en `cpu/`, `disk/`, `gpu/`, `network/` (`details`, `nl80211`,
+  `state`, `sysfs`, `wireless`, `neighbors`, `tests`), `process/` (`details`,
+  `extra`, `gpu`, `inner`, `network`, `refresh`, `status`, `tests`), `system/`
+  (`cpu_details`, `memory_details`, `virtualization`, `inner`, `info`,
+  `info_methods`, `state`, `tests`), `cgroup/` (`details`, `limits`, `parse`,
+  `types`, `tests`), `hardware/`; bindings crudos en `ffi/{disk,netlink,process,smart,system,wireless}.rs`
   y `ffi/gpu/`.
 - `windows/`: lógica en `component/`, `cpu/`, `disk/` (`details`, `enumerate`,
   `inner`), `gpu/`, `hardware/`, `network/` (`details`, `table`), `process/`
@@ -93,6 +97,11 @@ en `docs/snippets/`; arquitectura, estructura y API en `docs/en/` y `docs/es/`.
 | Detalles de red y vecinos macOS | `src/platform/apple/macos/network.rs` |
 | Refresco paralelo de procesos macOS | `src/platform/apple/system/process.rs` |
 | Refresco paralelo de procesos Linux | `src/platform/linux/process/refresh/mod.rs` |
+| Límites/capabilities/ruta cgroup de procesos Linux | `src/platform/linux/process/details.rs` |
+| Detalles de cgroup Linux | `src/platform/linux/cgroup/details.rs` |
+| Vecinos de red Linux | `src/platform/linux/network/neighbors.rs` |
+| Detección de virtualización Linux | `src/platform/linux/system/virtualization.rs` |
+| Tipos públicos de cgroup y virtualización | `src/system/cgroup_info.rs`, `src/system/virtualization.rs` |
 | Parseo SMBIOS Windows | `src/platform/windows/ffi/smbios/` |
 | IDs de vendor PCI | `src/gpu/vendor/ids/` |
 | Tipo de error | `src/support/error.rs` |

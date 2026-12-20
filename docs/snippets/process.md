@@ -14,6 +14,13 @@ println!("exe:   {:?}", process.exe());
 println!("cmd:   {:?}", process.cmd());
 println!("usage: {}%", process.cpu_usage());
 println!("disk:  {:?}", process.disk_usage());
+println!("threads: {:?}", process.thread_count());
+if let Some(caps) = process.capabilities() {
+    println!("cap_eff: {:#x}", caps.effective);
+}
+if let Some(cgroup) = process.cgroup() {
+    println!("cgroup: v{} {} memory={:?}", cgroup.version, cgroup.path, cgroup.memory);
+}
 # Ok(())
 # }
 ```

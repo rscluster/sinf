@@ -9,12 +9,12 @@ comunes.
 
 | Módulo | Feature | Tipos principales |
 |---|---|---|
-| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
-| `sinf::system` | `system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `KillError`, `ThreadKind`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork` |
+| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::system` | `system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `CGroupDetails`, `CGroupMemory`, `CGroupCpu`, `CGroupPids`, `CGroupIo`, `ProcessLimit`, `ProcessLimits`, `ProcessCapabilities`, `VirtualizationInfo`, `KillError`, `ThreadKind`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork` |
 | `sinf::disk` | `disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage` |
 | `sinf::component` | `component` | `Component`, `Components` |
 | `sinf::gpu` | `gpu` | `Gpu`, `Gpus`, `PCI` |
-| `sinf::network` | `network` | `Networks`, `NetworkData`, `MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `Route`, `Connection`, `WirelessInfo` |
+| `sinf::network` | `network` | `Networks`, `NetworkData`, `MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `LinkDuplex`, `Neighbor`, `NeighborState`, `Route`, `Connection`, `WirelessInfo` |
 | `sinf::user` | `user` | `User`, `Users`, `Group`, `Groups` |
 | `sinf::common` | compartido | `DiskUsage`, `Uid`, `Gid` |
 | `sinf::prelude` | compartido | Re-exports de conveniencia |
@@ -53,11 +53,16 @@ método; si un refresco falla, se conserva el snapshot anterior sin hacer panic.
 ## Inventario hardware
 
 `Hardware::new()` devuelve un snapshot con firmware (BIOS/placa/chasis y
-módulos de memoria SMBIOS), dispositivos PCI, USB, baterías, sensores,
-pantallas y dispositivos de almacenamiento. `Hardware::refresh()` lo recarga.
-Los dispositivos de red incluyen `bus_type`, `is_wireless` y, para interfaces
-USB, el `UsbNetworkInfo` correlacionado (vendor/product/serial) sin añadir a la
-lista dispositivos USB que no sean de red.
+módulos de memoria SMBIOS, incluidas ranuras vacías mediante
+`MemoryDevice::is_populated`), dispositivos PCI (velocidad/ancho de enlace,
+nodo NUMA y grupo IOMMU en Linux/Android), dispositivos USB, baterías, todos los
+suministros de energía (`PowerSupply`/`PowerSupplyKind`), sensores
+(`Sensor`/`SensorKind` con `min`/`max`/`critical`/`alarm`, humedad, energía y
+PWM de solo lectura cuando se expone), pantallas y dispositivos de
+almacenamiento. `Hardware::refresh()` lo recarga. Los dispositivos de red
+incluyen `bus_type`, `is_wireless` y, para interfaces USB, el `UsbNetworkInfo`
+correlacionado (vendor/product/serial) sin añadir a la lista dispositivos USB
+que no sean de red.
 
 El inventario está implementado por el backend Linux en Linux y Android mediante
 sysfs/procfs, por el backend Windows mediante SMBIOS, SetupAPI y Win32
@@ -92,11 +97,11 @@ Grupos de métodos:
   `processes_by_exact_name`.
 - CPU: `cpus`, `global_cpu_usage`.
 - Memoria: `total_memory`, `free_memory`, `available_memory`, `used_memory`,
-  `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`.
+  `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `cgroup_details`.
 - Información estática: `name`, `kernel_version`, `os_version`,
   `long_os_version`, `distribution_id`, `distribution_id_like`,
   `kernel_long_version`, `host_name`, `cpu_arch`, `uptime`, `boot_time`,
-  `load_average`, `physical_core_count`, `open_files_limit`.
+  `load_average`, `physical_core_count`, `open_files_limit`, `virtualization`.
 
 `Process` expone identidad, línea de comandos, ejecutable, cwd, root, entorno,
 memoria, CPU, uso de disco, estado, UIDs/GIDs, tareas y operaciones de señal.
@@ -155,6 +160,21 @@ stepping/microcódigo cuando se expone (Macs Intel); flags, topología, cachés 
 temperaturas quedan vacíos/`None`. Otras plataformas devuelven la lista de CPUs
 construida con los datos básicos y el resto de campos extendidos vacíos.
 
+### Cgroups y virtualización
+
+`System::cgroup_details()` y `Process::cgroup()` devuelven `CGroupDetails` con
+la versión de jerarquía, ruta, controladores, `CGroupMemory`, `CGroupCpu`,
+`CGroupPids`, `CGroupIo` y `MemoryPressure`. Cgroup v2 está totalmente soportado
+en Linux/Android; v1 es best effort para memoria, CPU y pids. Los campos no
+disponibles o ilimitados son `None`; otras plataformas devuelven `None`.
+
+`System::virtualization()` devuelve `VirtualizationInfo` con `hypervisor` y
+`container` opcionales. La detección es best-effort en Linux/Android mediante
+cadenas DMI, archivos marcadores y rutas de cgroup, y en Windows mediante
+cadenas de firmware/registro, CPUID y variables de entorno; macOS consulta
+`sysctl kern.hv_vmm_present`. No se ejecutan comandos externos ni se consultan
+daemons o sockets. Otras plataformas devuelven campos `None`.
+
 ## Colecciones
 
 `Disks`, `Components`, `Gpus`, `Users`, `Groups` y `Networks` siguen el mismo
@@ -206,7 +226,8 @@ devuelven valores vacíos o `None`.
 requieren dos refrescos; los totales (`total_received`, ...) son acumulados.
 
 `MacAddr` e `IpNetwork` implementan `FromStr` y `Display`.
-`InterfaceOperationalState` refleja los estados de interfaz de RFC 2863.
+`InterfaceOperationalState` refleja los estados de interfaz de RFC 2863;
+`LinkDuplex` informa `Full` o `Half` cuando la plataforma expone el modo dúplex.
 
 En Linux, Android y Windows, `Networks::routes`, `Networks::dns_servers`,
 `Networks::connections` y `Networks::neighbors` exponen rutas IPv4/IPv6,
