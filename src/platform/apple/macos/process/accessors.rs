@@ -1,6 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
+use crate::sys::ffi::process as ffi;
 use crate::{DiskUsage, Gid, Pid, ProcessStatus, Uid};
 
 use super::ProcessInner;
@@ -95,5 +96,10 @@ impl ProcessInner {
 
     pub(crate) fn effective_group_id(&self) -> Option<Gid> {
         self.effective_group_id
+    }
+
+    pub(crate) fn thread_count(&self) -> Option<u32> {
+        let count = ffi::task_info(self.pid.as_pid_t()).pti_threadnum;
+        u32::try_from(count).ok().filter(|count| *count > 0)
     }
 }

@@ -1151,6 +1151,41 @@ fn test_tasks() {
     scheduler.join().expect("Scheduler panicked");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn test_tasks_and_thread_count_macos() {
+    if cfg!(feature = "apple-sandbox") {
+        return;
+    }
+    let Ok(mut system) = System::new_with_specifics(RefreshKind::nothing()) else {
+        return;
+    };
+    let pid = sinf::system::get_current_pid().expect("failed to get current pid");
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let handle = std::thread::spawn(move || {
+        let _ = rx.recv();
+    });
+
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_tasks(),
+    );
+    let process = system.process(pid).expect("current process");
+    let tasks = process.tasks().expect("macOS tasks should be available");
+    assert!(
+        tasks.len() >= 2,
+        "expected at least two threads, got {}",
+        tasks.len()
+    );
+    assert!(tasks.iter().all(|task| usize::from(*task) > 0));
+    let count = process.thread_count().expect("thread count");
+    assert!(count >= 2, "expected at least two threads, got {count}");
+
+    drop(tx);
+    handle.join().expect("test thread should exit");
+}
+
 #[test]
 fn open_files() {
     if cfg!(feature = "apple-sandbox") {

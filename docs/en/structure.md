@@ -39,10 +39,12 @@ Platform modules are hierarchical and split by responsibility:
 
 - `apple/`: logic in `cpu/`, `disk/{inner,list,new}`, `gpu/`, `process/`,
   `system/`, `users.rs`; raw bindings in
-  `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}.rs` and
+  `ffi/{disk,gpu,io_kit,mach,network,objc,power,process,system,users}.rs` and
   `macos/ffi/{cpu,disk,hid,smc,system}.rs`; `sandbox/` for restricted stubs.
   Disk volume key/property accessors live in `ffi/disk.rs`
-  (`VolumeKey`/`VolumeProperties`).
+  (`VolumeKey`/`VolumeProperties`). macOS adds `macos/hardware/{mod,power}.rs`
+  (IOKit.ps power sources) and `macos/network.rs` (link details and ARP/NDP
+  neighbours).
 - `bsd/`: shared `component`, `gpu`, `network`, `system_common`, plus
   `ffi/{system,process}.rs`.
 - `freebsd/`, `netbsd/`: domain logic in `disk/`, `network`, `process`,
@@ -86,8 +88,11 @@ Platform modules are hierarchical and split by responsibility:
 | Windows parallel helper | `src/platform/windows/parallel.rs` |
 | Apple/BSD FFI bindings | `src/platform/<os>/ffi/` |
 | Apple disk volume FFI | `src/platform/apple/ffi/disk.rs` |
+| Apple power source FFI | `src/platform/apple/ffi/power.rs` |
 | Apple process FFI | `src/platform/apple/ffi/process.rs` |
 | macOS platform FFI | `src/platform/apple/macos/ffi/` |
+| macOS hardware inventory | `src/platform/apple/macos/hardware/` |
+| macOS network details and neighbours | `src/platform/apple/macos/network.rs` |
 | macOS parallel process refresh | `src/platform/apple/system/process.rs` |
 | Linux parallel process refresh | `src/platform/linux/process/refresh/mod.rs` |
 | Windows SMBIOS parsing | `src/platform/windows/ffi/smbios/` |

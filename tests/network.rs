@@ -67,3 +67,25 @@ fn test_neighbors_does_not_panic() {
         let _ = neighbor.is_router;
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_neighbors_and_link_details_are_well_formed() {
+    use sinf::network::NeighborState;
+
+    let Some(mut networks) = common::skip_unsupported(Networks::new()) else {
+        return;
+    };
+    networks.refresh(false);
+    assert!(networks.iter().any(|(_, data)| data.carrier().is_some()));
+    for neighbor in networks.neighbors() {
+        if let Some(interface) = neighbor.interface {
+            assert!(!interface.is_empty());
+        }
+        match neighbor.state {
+            NeighborState::Reachable => assert!(neighbor.mac_address.is_some()),
+            NeighborState::Incomplete => assert!(neighbor.mac_address.is_none()),
+            _ => {}
+        }
+    }
+}

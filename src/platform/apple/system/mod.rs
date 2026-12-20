@@ -91,10 +91,19 @@ fn get_now() -> u64 {
 }
 
 mod cpu;
+#[cfg(target_os = "macos")]
+mod cpu_details;
 mod info_methods;
 mod inner;
 mod memory;
 mod process;
+#[cfg(target_os = "macos")]
+mod virtualization;
+
+#[cfg(target_os = "macos")]
+pub(crate) use self::cpu_details::cpu_details;
+#[cfg(target_os = "macos")]
+pub(crate) use self::virtualization::virtualization;
 
 fn get_system_info(value: c_int) -> Option<String> {
     let mut mib = [libc::CTL_KERN, value];

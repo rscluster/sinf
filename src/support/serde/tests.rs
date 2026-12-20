@@ -340,6 +340,13 @@ fn test_serde_process_name() {
     );
 
     if s.processes().is_empty() {
+        let apple_sandbox = cfg!(all(
+            feature = "apple-sandbox",
+            any(target_os = "macos", target_os = "ios")
+        ));
+        if apple_sandbox {
+            return;
+        }
         panic!("no processes?");
     }
 

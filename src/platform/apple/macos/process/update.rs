@@ -131,8 +131,8 @@ pub(crate) fn update_existing_process(
         update_proc_disk_activity(p);
     }
 
-    let (user_time, system_time, thread_status) = if let Some(thread_info) = ffi::thread_info(pid.0)
-    {
+    let (user_time, system_time, thread_status) =
+        if let Some(thread_info) = ffi::thread_info(pid.as_pid_t()) {
         (
             thread_info.pth_user_time,
             thread_info.pth_system_time,
@@ -168,7 +168,7 @@ fn update_proc_disk_activity(p: &mut ProcessInner) {
     p.old_read_bytes = p.read_bytes;
     p.old_written_bytes = p.written_bytes;
 
-    if let Some(pidrusage) = ffi::rusage_v2(p.pid().0) {
+    if let Some(pidrusage) = ffi::rusage_v2(p.pid().as_pid_t()) {
         p.read_bytes = pidrusage.ri_diskio_bytesread;
         p.written_bytes = pidrusage.ri_diskio_byteswritten;
     } else {

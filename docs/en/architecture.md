@@ -57,12 +57,14 @@ Large backends are split by responsibility:
 - `linux/disk/`: `helpers` (device/mount parsing), `stats` (/proc/diskstats), `tests`.
 - `apple/`: `cpu/{brand,frequency,usage}`, `disk/{inner,list,new}`,
   `gpu/{info,inner,pci}`, `process/{inner,status}`,
-  `system/{cpu,memory,process,info_methods}`,
-  `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}`, and
+  `system/{cpu,cpu_details,memory,process,info_methods,virtualization}`,
+  `ffi/{disk,gpu,io_kit,mach,network,objc,power,process,system,users}`, and
   `sandbox/` for restricted stubs. Disk volume keys and property dictionaries
   are exposed by `VolumeKey`/`VolumeProperties` in `ffi/disk.rs`.
 - `apple/macos/`: `component/{arm/{client,sensor},x86/{io_service,smc}}`,
-  `ffi/{cpu,disk,hid,smc,system}`, `process/{cpu,info,list,update}`.
+  `ffi/{cpu,disk,hid,smc,system}`, `hardware/{mod,power}`,
+  `network.rs` (link details and neighbours), and
+  `process/{accessors,cpu,info,list,lifecycle,tasks,update}`.
 - `bsd/`: `sysctl`, `network/{data,state}`, shared `component`, `gpu`,
   `system_common`, and the shared `network_data` core.
 - `freebsd/disk/`, `netbsd/disk/`: `inner`, `io`, `list`, `values`
@@ -93,7 +95,8 @@ Each backend implements the same domain split:
 - `network`
 - `users`, `groups`
 - `motherboard`, `product`
-- `hardware` (Linux backend; stubbed on other platforms)
+- `hardware` (Linux, Windows and partial macOS backend; stubbed on other
+  platforms)
 
 ### Apple/macOS backend
 
@@ -103,6 +106,11 @@ Each backend implements the same domain split:
 - `VolumeUrl` owns the retained `CFURL` inside the FFI layer. IOKit disk keys
   and IOPlatform properties live under `platform/apple/macos/ffi/` and
   `platform/apple/ffi/io_kit.rs`.
+- IOKit.ps power-source dictionaries are converted to plain Rust values in
+  `platform/apple/ffi/power.rs`; mapping and classification live in
+  `platform/apple/macos/hardware/power.rs`. macOS network link details and
+  routing-table neighbours are fetched through `platform/apple/ffi/network.rs`
+  and mapped in `platform/apple/macos/network.rs`.
 - Under `multithread`, macOS and Linux process refresh update existing entries
   through disjoint `&mut Process` references collected from the map and create
   new processes without touching it. No worker receives a shared `&mut HashMap`.

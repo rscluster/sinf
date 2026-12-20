@@ -68,6 +68,9 @@ fn process_security_and_cgroup_extensions_do_not_panic() {
         assert!(process.oom_score().is_none());
         assert!(process.oom_score_adj().is_none());
         assert!(process.supplementary_groups().is_none());
+        #[cfg(target_os = "macos")]
+        assert!(process.thread_count().is_some_and(|count| count >= 1));
+        #[cfg(not(target_os = "macos"))]
         assert!(process.thread_count().is_none());
         assert!(process.cgroup_path().is_none());
         assert!(process.cgroup().is_none());
@@ -99,13 +102,29 @@ fn system_cgroup_cpu_and_virtualization_extensions_do_not_panic() {
         assert!(cpu.stepping.is_some());
         assert!(cpu.microcode.is_some());
     }
+    #[cfg(target_os = "macos")]
+    {
+        assert!(cpu.vendor_id.is_some());
+        assert!(cpu.model_name.is_some());
+    }
 
     let virtualization = System::virtualization();
     let _ = (&virtualization.hypervisor, &virtualization.container);
 
-    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        windows
+    )))]
     {
         assert_eq!(virtualization, Default::default());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // Hypervisor presence depends on whether the host is a VM; container
+        // detection is not applicable on macOS.
+        assert!(virtualization.container.is_none());
     }
     #[cfg(windows)]
     {

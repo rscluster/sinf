@@ -110,14 +110,18 @@ impl System {
     /// Windows fills CPUID flags, topology, caches, frequency, vendor/model
     /// identification, family/model/stepping, the microcode revision from the
     /// processor registry key, the active power-scheme name as `governor`, and
-    /// the ACPI thermal-zone temperature when available. Per-CPU temperature
-    /// and package power stay `None`.
+    /// the ACPI thermal-zone temperature when available. macOS fills vendor and
+    /// model identity from sysctl plus family/model/stepping/microcode when the
+    /// kernel exposes them (Intel Macs). Per-CPU temperature and package power
+    /// stay `None` where unsupported.
     pub fn cpu_details(&self) -> CpuDetails {
         cfg_select! {
             any(target_os = "linux", target_os = "android") => {
                 crate::sys::system::cpu_details(self.inner.cpus())
             }
-            windows => crate::sys::system::cpu_details(self.inner.cpus()),
+            any(target_os = "macos", windows) => {
+                crate::sys::system::cpu_details(self.inner.cpus())
+            }
             _ => CpuDetails::from_cpus(self.inner.cpus()),
         }
     }

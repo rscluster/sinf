@@ -105,8 +105,9 @@ impl NetworkData {
 
     /// Returns whether the link has carrier, when the platform reports it.
     ///
-    /// Available on Linux, Android and Windows. Windows derives this from the
-    /// interface's `MediaConnectState` and returns `None` when it is unknown.
+    /// Available on Linux, Android, Windows and macOS. Windows derives this from
+    /// the interface's `MediaConnectState` and returns `None` when it is
+    /// unknown; macOS derives it from `IFF_RUNNING`.
     pub fn carrier(&self) -> Option<bool> {
         self.inner.carrier()
     }
@@ -120,49 +121,51 @@ impl NetworkData {
 
     /// Returns the number of received packets dropped by the interface.
     ///
-    /// Available on Linux, Android and Windows (`InDiscards`).
+    /// Available on Linux, Android, Windows (`InDiscards`) and macOS (input
+    /// queue drops, `ifi_iqdrops`).
     pub fn rx_dropped(&self) -> u64 {
         self.inner.rx_dropped()
     }
 
     /// Returns the number of transmitted packets dropped by the interface.
     ///
-    /// Available on Linux, Android and Windows (`OutDiscards`).
+    /// Available on Linux, Android, Windows (`OutDiscards`) and macOS (send
+    /// queue drops, `ifmd_snd_drops`).
     pub fn tx_dropped(&self) -> u64 {
         self.inner.tx_dropped()
     }
 
     /// Returns the number of received multicast packets.
     ///
-    /// Available on Linux and Android.
+    /// Available on Linux, Android and macOS (`ifi_imcasts`).
     pub fn rx_multicast(&self) -> u64 {
         self.inner.rx_multicast()
     }
 
     /// Returns the number of transmitted multicast packets.
     ///
-    /// Available on Linux and Android.
+    /// Available on Linux, Android and macOS (`ifi_omcasts`).
     pub fn tx_multicast(&self) -> u64 {
         self.inner.tx_multicast()
     }
 
     /// Returns the number of collisions.
     ///
-    /// Available on Linux and Android.
+    /// Available on Linux, Android and macOS (`ifi_collisions`).
     pub fn collisions(&self) -> u64 {
         self.inner.collisions()
     }
 
     /// Returns the number of receive FIFO errors.
     ///
-    /// Available on Linux and Android.
+    /// Available on Linux and Android; macOS returns `0`.
     pub fn rx_fifo_errors(&self) -> u64 {
         self.inner.rx_fifo_errors()
     }
 
     /// Returns the number of transmit FIFO errors.
     ///
-    /// Available on Linux and Android.
+    /// Available on Linux and Android; macOS returns `0`.
     pub fn tx_fifo_errors(&self) -> u64 {
         self.inner.tx_fifo_errors()
     }

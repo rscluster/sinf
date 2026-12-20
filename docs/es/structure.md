@@ -38,10 +38,12 @@ Los módulos de plataforma son jerárquicos y se dividen por responsabilidad:
 
 - `apple/`: lógica en `cpu/`, `disk/{inner,list,new}`, `gpu/`, `process/`,
   `system/`, `users.rs`; bindings crudos en
-  `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}.rs` y
+  `ffi/{disk,gpu,io_kit,mach,network,objc,power,process,system,users}.rs` y
   `macos/ffi/{cpu,disk,hid,smc,system}.rs`; `sandbox/` para stubs restringidos.
   Los accesores de claves/propiedades de volúmenes viven en `ffi/disk.rs`
-  (`VolumeKey`/`VolumeProperties`).
+  (`VolumeKey`/`VolumeProperties`). macOS añade `macos/hardware/{mod,power}.rs`
+  (suministros de energía vía IOKit.ps) y `macos/network.rs` (detalles de
+  enlace y vecinos ARP/NDP).
 - `bsd/`: `component`, `gpu`, `network`, `system_common` compartidos, más
   `ffi/{system,process}.rs`.
 - `freebsd/`, `netbsd/`: lógica en `disk/`, `network`, `process`, `system/`,
@@ -84,8 +86,11 @@ en `docs/snippets/`; arquitectura, estructura y API en `docs/en/` y `docs/es/`.
 | Helper paralelo Windows | `src/platform/windows/parallel.rs` |
 | Bindings FFI Apple/BSD | `src/platform/<os>/ffi/` |
 | FFI de volúmenes Apple | `src/platform/apple/ffi/disk.rs` |
+| FFI de suministros de energía Apple | `src/platform/apple/ffi/power.rs` |
 | FFI de procesos Apple | `src/platform/apple/ffi/process.rs` |
 | FFI de plataforma macOS | `src/platform/apple/macos/ffi/` |
+| Inventario hardware macOS | `src/platform/apple/macos/hardware/` |
+| Detalles de red y vecinos macOS | `src/platform/apple/macos/network.rs` |
 | Refresco paralelo de procesos macOS | `src/platform/apple/system/process.rs` |
 | Refresco paralelo de procesos Linux | `src/platform/linux/process/refresh/mod.rs` |
 | Parseo SMBIOS Windows | `src/platform/windows/ffi/smbios/` |

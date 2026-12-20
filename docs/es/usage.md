@@ -282,7 +282,8 @@ for state in &details.per_cpu {
 
 `Cpu` expone `name()`, `brand()`, `vendor_id()`, `frequency()` y `usage()`.
 `CpuDetails` expone `flags`, `sockets`, `caches`, `per_cpu`,
-`temperature_celsius` y `power_watts`; `CpuSocket` expone `id` y `cores`;
+`temperature_celsius`, `power_watts`, `vendor_id`, `model_name`, `family`,
+`model`, `stepping` y `microcode`; `CpuSocket` expone `id` y `cores`;
 `CpuCore` expone `id` y `cpus`; `CpuCache` expone `level`, `kind`,
 `size_bytes` y `shared_cpus`; `CpuState` expone `cpu_index`, `governor`,
 `min_frequency_mhz`, `max_frequency_mhz`, `temperature_celsius` y
@@ -298,7 +299,10 @@ identidad de CPU (vendor/modelo), familia/modelo/stepping, la revisión de
 microcódigo desde el registro del procesador, el nombre del plan de energía
 activo como `governor`, el mínimo de throttle del plan como
 `min_frequency_mhz` y, si está disponible, la temperatura de la zona térmica
-ACPI. La temperatura por CPU y la potencia quedan en `None`. Otras plataformas
+ACPI. La temperatura por CPU y la potencia quedan en `None`. macOS rellena
+`vendor_id` y `model_name` desde los datos sysctl de CPU y familia/modelo/
+stepping/microcódigo cuando el kernel los expone (normalmente Macs Intel);
+flags, topología, cachés y temperaturas quedan vacíos/`None`. Otras plataformas
 devuelven la lista de CPUs construida con los datos básicos, con el resto de
 campos extendidos vacíos.
 
@@ -423,11 +427,14 @@ nativo en Windows:
   privilegios de administrador, mientras que `tcp_sockets` se rellena igualmente.
 - `supplementary_groups()` devuelve la lista de grupos del proceso en
   Linux/Android y los SID de los grupos no deny-only del token en Windows.
-- `thread_count()` devuelve el número de hilos en Linux/Android (desde `/proc`)
-  y Windows (desde la instantánea Toolhelp de procesos).
+- `thread_count()` devuelve el número de hilos en Linux/Android (desde `/proc`),
+  Windows (desde la instantánea Toolhelp de procesos) y macOS (desde
+  `proc_taskinfo.pti_threadnum`).
 - `limits()`, `capabilities()`, `seccomp_mode()`, `no_new_privs()`,
-  `oom_score()`, `oom_score_adj()`, `cgroup_path()` y `cgroup()` son solo de
-  Linux/Android y devuelven `None` en Windows.
+  `oom_score()`, `oom_score_adj()`, `supplementary_groups()`, `cgroup_path()`
+  y `cgroup()` son solo de Linux/Android (Windows rellena
+  `supplementary_groups()`) y devuelven `None` en macOS y otras plataformas no
+  soportadas.
 
 `network_usage()` es **solo TCP**. Linux/Android leen `TCP_INFO` de los sockets
 TCP IPv4/IPv6 propiedad del proceso; Windows lee estadísticas extendidas TCP. No
@@ -435,9 +442,11 @@ incluye tráfico UDP ni de sockets Unix. `transmitted_bytes` es el recuento de
 bytes confirmados por TCP, no bytes crudos de la interfaz. `tasks()` está disponible en Linux, Android, Windows,
 macOS, FreeBSD y NetBSD; las tareas están desactivadas salvo que uses
 `with_tasks()`. En Linux y Android las tareas se exponen como procesos de hilo y
-`thread_kind()` distingue hilos de kernel y de userland. Otros detalles de
-proceso están limitados por permisos de `/proc` y devuelven `None` cuando no
-están disponibles.
+`thread_kind()` distingue hilos de kernel y de userland. En macOS las tareas son
+los IDs de hilo de 64 bits de `PROC_PIDLISTTHREADS` y `Pid` tiene ancho
+suficiente (64 bits) para almacenarlos. Otros detalles de proceso están
+limitados por permisos de `/proc` y devuelven `None` cuando no están
+disponibles.
 
 ## Discos
 
@@ -585,8 +594,10 @@ En Linux, Android y Windows, `routes()` devuelve entradas `Route` IPv4/IPv6 con
 sockets TCP y UDP (IPv4 e IPv6) abiertos y `neighbors()` devuelve entradas
 `Neighbor` ARP/NDP (`ip`, `mac_address`, `interface`, `state`, `is_router`).
 Linux/Android usan netlink `RTM_GETNEIGH` con fallback a `/proc/net/arp`;
-Windows usa `GetIpNetTable2` para IPv4 e IPv6. En Linux/Android `connections()`
-también lista sockets Unix. Los campos de `Connection` son `protocol`,
+Windows usa `GetIpNetTable2` para IPv4 e IPv6; macOS lee mensajes de ruta
+`NET_RT_FLAGS`/`RTF_LLINFO` (las entradas resueltas se mapean a `Reachable`, las
+que no tienen MAC a `Incomplete`, y los routers se marcan con `RTF_ROUTER`). En
+Linux/Android `connections()` también lista sockets Unix. Los campos de `Connection` son `protocol`,
 `local_address`, `remote_address`, `state`, `inode` y `uid`. Las conexiones Unix
 usan el protocolo `unix`, una ruta de socket o `(unnamed)` como dirección local,
 dirección remota vacía, estados de conexión Unix y `uid: None`. Windows no
@@ -595,10 +606,14 @@ expone inodos de socket ni UIDs numéricos, así que `inode` es `0` y `uid` es
 `carrier()`, `carrier_changes()`, contadores de paquetes descartados/multicast/
 colisiones y errores FIFO. Linux/Android los leen de `/sys/class/net`; Windows
 rellena `carrier()` y los contadores de descartes desde `MIB_IF_ROW2` y deja el
-resto en `None`/`0`. `NetworkData::wireless()` devuelve `WirelessInfo` con
-`ssid`, `signal_dbm`, `link_quality` y `frequency_mhz` mediante
-nl80211/wireless extensions en Linux/Android y la API WLAN en Windows. Otras
-plataformas devuelven colecciones vacías o `None`.
+resto en `None`/`0`; macOS rellena `carrier()` desde `IFF_RUNNING`,
+`rx_dropped()` desde `ifi_iqdrops`, `tx_dropped()` desde `ifmd_snd_drops`, más
+los contadores multicast y de colisiones, mientras `duplex()` y
+`carrier_changes()` quedan en `None` y los errores FIFO en `0`.
+`NetworkData::wireless()` devuelve `WirelessInfo` con `ssid`, `signal_dbm`,
+`link_quality` y `frequency_mhz` mediante nl80211/wireless extensions en
+Linux/Android y la API WLAN en Windows. Otras plataformas devuelven colecciones
+vacías o `None`.
 
 ## Usuarios y grupos
 
@@ -742,9 +757,9 @@ hardware.refresh();
 ```
 
 Los campos de `Hardware` son `bios`, `board`, `chassis`, `memory_devices`,
-`network_devices`, `pci_devices`, `usb_devices`, `batteries`, `sensors`,
-`displays` y `storage_devices`. `Hardware::refresh()` recarga la instantánea y
-conserva la anterior si la recarga falla.
+`network_devices`, `pci_devices`, `usb_devices`, `batteries`, `power_supplies`,
+`sensors`, `displays` y `storage_devices`. `Hardware::refresh()` recarga la
+instantánea y conserva la anterior si la recarga falla.
 
 - Campos de `Bios`: `vendor`, `version`, `release_date`.
 - Campos de `Board`: `vendor`, `name`, `version`, `serial`, `asset_tag`.
@@ -759,9 +774,14 @@ conserva la anterior si la recarga falla.
 - Campos de `Battery`: `name`, `status`, `capacity`, `energy_now`,
   `energy_full`, `power_draw`, `voltage`, `cycle_count`, `health`,
   `manufacturer`, `model`, `serial`, `technology`.
-- Campos de `Sensor`: `id`, `device`, `label`, `kind`, `value`, `max`,
-  `critical`; `SensorKind` es `Temperature`, `Fan`, `Voltage`, `Current`,
-  `Power` u `Other`.
+- Campos de `PowerSupply`: `name`, `kind`, `status`, `online`, `present`,
+  `capacity`, `capacity_level`, contadores de energía/carga/potencia/corriente/
+  voltaje, tiempos restantes, `cycle_count`, `health`, `manufacturer`, `model`,
+  `serial`, `technology`, `scope` y `temperature_celsius`; `PowerSupplyKind` es
+  `Battery`, `Ups`, `Mains`, `Usb`, `Wireless`, `Unknown` u `Other(String)`.
+- Campos de `Sensor`: `id`, `device`, `label`, `kind`, `value`, `min`, `max`,
+  `critical`, `alarm`; `SensorKind` es `Temperature`, `Fan`, `Voltage`,
+  `Current`, `Power`, `Humidity`, `Pwm`, `Energy` u `Other`.
 - Campos de `Display`: `name`, `manufacturer`, `product_code`, `serial`, `week`,
   `year`, `width_mm`, `height_mm`, `model`.
 - Campos de `StorageDevice`: `name`, `path`, `model`, `serial`, `firmware`,
@@ -776,12 +796,15 @@ interfaz va por USB; los dispositivos USB que no son de red no se añaden a la
 lista. Las interfaces inalámbricas se marcan con `is_wireless`.
 
 El inventario hardware está implementado por el backend Linux en Linux y
-Android y por el backend Windows. En Android faltan muchas fuentes de firmware,
-DMI, EDID y hwmon, así que el inventario tiene cobertura parcial y a menudo es
-escaso. Windows usa SMBIOS, SetupAPI y Win32 y deja vacías las secciones que el
-hipervisor omite. macOS, iOS, FreeBSD y NetBSD devuelven `Error::Unsupported`.
-Si faltan permisos o drivers, los campos o listas quedan vacíos; no falla la
-instantánea completa.
+Android, por el backend Windows y parcialmente en macOS. En Android faltan
+muchas fuentes de firmware, DMI, EDID y hwmon, así que el inventario tiene
+cobertura parcial y a menudo es escaso. Windows usa SMBIOS, SetupAPI y Win32 y
+deja vacías las secciones que el hipervisor omite. macOS rellena
+`power_supplies` y `batteries` mediante IOKit.ps y `sensors` con sensores de
+temperatura del backend SMC/HID existente cuando la feature `component` está
+activa; firmware, PCI, USB, pantallas y almacenamiento quedan vacíos. iOS,
+FreeBSD y NetBSD devuelven `Error::Unsupported`. Si faltan permisos o drivers,
+los campos o listas quedan vacíos; no falla la instantánea completa.
 
 ## serde
 
@@ -833,7 +856,8 @@ y procesos sigue requiriendo al menos `MINIMUM_CPU_UPDATE_INTERVAL` entre lectur
 | Linux | Sí | Sí | Sí |
 | Android | Sí | Sí | Parcial |
 | Raspberry Pi (Linux) | Sí | Sí | Sí |
-| macOS / iOS | Sí | No; valores básicos, colecciones vacías o `None` | `Error::Unsupported` |
+| macOS | Sí | Backend nativo parcial (suministros, sensores, detalles de enlace, vecinos, tareas/número de hilos, identidad de CPU, virtualización); campos no soportados vacíos o `None` | Parcial (suministros/baterías IOKit.ps, sensores de temperatura SMC/HID) |
+| iOS | Sí | No; valores básicos, colecciones vacías o `None` | `Error::Unsupported` |
 | Windows | Sí | Backend nativo parcial; campos no soportados vacíos o `None` | Parcial (SMBIOS/SetupAPI/Win32) |
 | FreeBSD / NetBSD | Sí | No; valores básicos, colecciones vacías o `None` | `Error::Unsupported` |
 
@@ -848,9 +872,13 @@ Notas adicionales:
   ofrece un subconjunto nativo: caché de memoria, flags/topología/cachés/
   frecuencia de CPU, particiones, salud SMART, opciones de montaje, I/O de
   disco, rutas, DNS, conexiones TCP/UDP, WLAN, prioridad/nice/afinidad/I/O de
-  procesos y nivel de integridad. Los campos no soportados devuelven valores
-  básicos, colecciones vacías o `None`. macOS, iOS, FreeBSD y NetBSD usan el
-  fallback básico.
+  procesos y nivel de integridad. macOS ofrece un subconjunto nativo:
+  suministros/baterías, sensores de temperatura, contadores de carrier/
+  descartes/multicast/colisiones, vecinos ARP/NDP, tareas y número de hilos de
+  64 bits, identidad de CPU vendor/model (más familia/modelo/stepping/
+  microcódigo cuando se expone) y detección de hipervisor. Los campos no
+  soportados devuelven valores básicos, colecciones vacías o `None`. iOS,
+  FreeBSD y NetBSD usan el fallback básico.
 - `Process::network_usage()` es solo TCP. No incluye tráfico UDP ni de sockets
   Unix, aunque `Networks::connections()` sí lista esos sockets. En Windows,
   activar la recolección de bytes con `SetPerTcpConnectionEStats` normalmente
@@ -863,7 +891,9 @@ Notas adicionales:
 - Los contenedores y WSL pueden no exponer los dispositivos `hwmon`, `thermal`,
   DMI o EDID del host; los resultados pueden quedar vacíos o diferir del host.
 - `apple-sandbox` evita APIs restringidas por Apple para builds de App Store;
-  los datos de proceso y hardware en sandbox están limitados.
+  en macOS desactiva la enumeración de procesos, las señales y los sensores de
+  componentes, mientras memoria, CPU, red y suministros vía IOKit.ps siguen
+  disponibles.
 - Los objetivos no soportados se rechazan en tiempo de compilación con un
   `compile_error!` claro.
 
@@ -1021,6 +1051,65 @@ no exponer zona térmica, puede no haber batería, y la temperatura por núcleo/
 potencia de paquete no están disponibles. PCI/USB, almacenamiento, módulos de
 memoria, particiones, rutas, sockets y datos de procesos siguen funcionando
 mientras el guest exponga los dispositivos/APIs correspondientes.
+
+## Comportamiento específico de macOS
+
+El backend de macOS vive en `src/platform/apple`; los bindings `unsafe` se
+quedan bajo `src/platform/apple/ffi/` y `src/platform/apple/macos/ffi/`.
+
+### Inventario hardware
+
+`Hardware::new()` devuelve `Ok` en macOS y rellena las secciones disponibles
+desde IOKit y el backend de componentes:
+
+- `power_supplies` y `batteries`: fuentes de energía de IOKit.ps, clasificadas
+  como batería, UPS, USB o red eléctrica. Los campos del diccionario que expone
+  Apple se mapean a `present`, `status` de carga, `capacity` (porcentaje),
+  `voltage` (µV), `current` (µA), `power_draw` (µW) derivado cuando ambos
+  existen, `time_to_empty_seconds`/`time_to_full_seconds` (minutos convertidos
+  a segundos), `health`, `serial` y `temperature_celsius`. Se añade una entrada
+  `AC Power` de tipo `Mains` mientras macOS informa que la corriente alterna es
+  la fuente suministrada. Los campos que IOKit.ps no expone (energía/carga,
+  ciclos, fabricante, modelo, tecnología) quedan en `None`.
+- `sensors`: sensores de temperatura del backend SMC/HID existente cuando la
+  feature `component` está activa. `max` y `critical` se rellenan si están
+  disponibles; `min`, `alarm` y tipos distintos de temperatura no existen.
+- `bios`, `board`, `chassis`, `memory_devices`, `network_devices`,
+  `pci_devices`, `usb_devices`, `displays` y `storage_devices` quedan vacíos o
+  en `None`.
+
+### Red
+
+`NetworkData::carrier()` usa `IFF_RUNNING`; `rx_dropped()` mapea
+`if_data64.ifi_iqdrops`, `tx_dropped()` mapea `ifmd_snd_drops`, y
+`rx_multicast()`/`tx_multicast()`/`collisions()` mapean `ifi_imcasts`,
+`ifi_omcasts` e `ifi_collisions`. `duplex()` y `carrier_changes()` quedan en
+`None`, y los errores FIFO en `0`. `Networks::neighbors()` lee la tabla de
+rutas con `NET_RT_FLAGS`/`RTF_LLINFO` y devuelve vecinos IPv4 e IPv6 con MAC,
+nombre de interfaz, estado `Reachable`/`Incomplete` y el flag `RTF_ROUTER`.
+Rutas, servidores DNS, conexiones de socket e información wireless quedan
+vacíos/`None` en macOS.
+
+### Procesos
+
+Cuando no hay sandbox, `Process::tasks()` devuelve los IDs de hilo de 64 bits de
+`PROC_PIDLISTTHREADS`. En macOS `Pid` se respalda con `u64` para que esos
+identificadores quepan en `HashSet<Pid>`; los PIDs de proceso siguen siendo
+valores pequeños. `Process::thread_count()` devuelve
+`proc_taskinfo.pti_threadnum`. Las extensiones de proceso específicas de Linux
+(`limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, scores OOM,
+`supplementary_groups`, `cgroup_path`, `cgroup`) y `System::cgroup_details()`
+devuelven `None`.
+
+### Sistema, CPU y virtualización
+
+`System::cpu_details()` devuelve la lista de CPUs a partir de los datos básicos
+más `vendor_id` y `model_name` desde sysctl; familia/modelo/stepping/microcódigo
+se leen de `machdep.cpu.*` cuando el kernel los expone (Macs Intel). Flags,
+topología, cachés y temperaturas por CPU quedan vacíos/`None`.
+`System::virtualization()` consulta `sysctl kern.hv_vmm_present` y devuelve
+`Virtual machine` cuando se ejecuta bajo un hipervisor; la detección de
+contenedores no aplica y queda en `None`.
 
 ## Índice de métodos
 
