@@ -11,7 +11,10 @@ pub(crate) fn get_cwd_root(process: &mut ProcessInner, refresh_kind: ProcessRefr
     }
 
     let Some(vnodepathinfo) = ffi::vnode_path_info(process.pid.as_pid_t()) else {
-        sinf_debug!("Failed to retrieve cwd and root for {}", process.pid.as_pid_t());
+        sinf_debug!(
+            "Failed to retrieve cwd and root for {}",
+            process.pid.as_pid_t()
+        );
         return;
     };
     if cwd_needs_update {

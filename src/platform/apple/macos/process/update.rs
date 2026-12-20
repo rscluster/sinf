@@ -133,14 +133,14 @@ pub(crate) fn update_existing_process(
 
     let (user_time, system_time, thread_status) =
         if let Some(thread_info) = ffi::thread_info(pid.as_pid_t()) {
-        (
-            thread_info.pth_user_time,
-            thread_info.pth_system_time,
-            Some(ThreadStatus::from(thread_info.pth_run_state)),
-        )
-    } else {
-        (0, 0, Some(ThreadStatus::Running))
-    };
+            (
+                thread_info.pth_user_time,
+                thread_info.pth_system_time,
+                Some(ThreadStatus::from(thread_info.pth_run_state)),
+            )
+        } else {
+            (0, 0, Some(ThreadStatus::Running))
+        };
     p.status = thread_status;
     p.run_time = now.saturating_sub(p.start_time);
 
