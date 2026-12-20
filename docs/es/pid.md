@@ -5,7 +5,8 @@ la plataforma.
 
 | Plataforma | Tipo subyacente |
 |---|---|
-| Linux, Android, macOS, iOS, FreeBSD, NetBSD | `pid_t` |
+| Linux, Android, iOS, FreeBSD, NetBSD | `pid_t` |
+| macOS | `u64` (suficiente para los IDs de hilo de 64 bits de `Process::tasks()`) |
 | Windows | `usize` |
 
 ## Conversiones

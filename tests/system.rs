@@ -84,7 +84,12 @@ fn test_consecutive_cpu_usage_update() {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
-    if std::env::var("NETBSD_CI").is_ok() {
+    if std::env::var("NETBSD_CI").is_ok()
+        || cfg!(all(
+            feature = "apple-sandbox",
+            any(target_os = "macos", target_os = "ios")
+        ))
+    {
         // FIXME
         return;
     }

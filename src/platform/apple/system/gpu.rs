@@ -82,7 +82,7 @@ fn inspect(entry: &IoObject, result: &mut HashMap<Pid, u64>, keys: &Keys) {
     let Some(pid) = pid.split(',').next() else {
         return;
     };
-    let Ok(pid) = pid.trim().parse::<libc::pid_t>().map(Pid) else {
+    let Ok(pid) = pid.trim().parse::<usize>().map(Pid::from) else {
         return;
     };
 

@@ -14,6 +14,8 @@ cfg_select! {
 
 #[cfg(feature = "disk")]
 pub mod disk;
+#[cfg(feature = "hardware")]
+pub mod hardware;
 #[cfg(feature = "network")]
 pub mod network;
 

@@ -53,6 +53,12 @@ fn process_extended_information_does_not_panic() {
     let _ = process.security_context();
     let _ = process.network_usage();
 
+    #[cfg(target_os = "macos")]
+    {
+        assert!(process.tasks().is_some_and(|tasks| !tasks.is_empty()));
+        assert!(process.thread_count().is_some_and(|count| count >= 1));
+    }
+
     #[cfg(windows)]
     {
         assert!(process.tasks().is_some_and(|tasks| !tasks.is_empty()));

@@ -60,14 +60,16 @@ USB, el `UsbNetworkInfo` correlacionado (vendor/product/serial) sin añadir a la
 lista dispositivos USB que no sean de red.
 
 El inventario está implementado por el backend Linux en Linux y Android mediante
-sysfs/procfs, y por el backend Windows mediante SMBIOS, SetupAPI y Win32
+sysfs/procfs, por el backend Windows mediante SMBIOS, SetupAPI y Win32
 (incluidas baterías de clase batería, puntos de disparo térmico ACPI,
-propiedades de enlace PCIe y nodo NUMA). En Android la cobertura es parcial
-porque muchas fuentes DMI, EDID y hwmon no existen. Windows deja vacías las
-secciones de firmware que el hipervisor omite (por ejemplo, `board` si falta
-SMBIOS tipo 2). macOS, iOS, FreeBSD y NetBSD devuelven `Error::Unsupported`. Si
-faltan permisos o drivers, los campos o listas quedan vacíos, no falla la
-llamada completa.
+propiedades de enlace PCIe y nodo NUMA) y parcialmente por el backend de macOS
+mediante IOKit.ps (suministros y baterías) y el backend de componentes SMC/HID
+(sensores de temperatura). En Android la cobertura es parcial porque muchas
+fuentes DMI, EDID y hwmon no existen. Windows deja vacías las secciones de
+firmware que el hipervisor omite (por ejemplo, `board` si falta SMBIOS tipo 2);
+macOS deja vacías firmware, PCI, USB, pantallas y almacenamiento. iOS, FreeBSD y
+NetBSD devuelven `Error::Unsupported`. Si faltan permisos o drivers, los campos
+o listas quedan vacíos, no falla la llamada completa.
 
 ## System
 
@@ -111,12 +113,16 @@ handles), `priority`, un `nice` aproximado, `affinity`, `io`,
 `security_context` (nivel de integridad del token), `network_usage`,
 `supplementary_groups` (SID de grupos del token) y `thread_count` (Toolhelp);
 `namespaces`, `socket_inodes`, los límites/seguridad y los métodos de cgroup
-devuelven `None`. `network_usage` es solo TCP: Linux/Android leen `TCP_INFO`;
-Windows usa estadísticas extendidas TCP, donde activar la recolección de bytes
-normalmente requiere privilegios de administrador (`tcp_sockets` sí se rellena).
-No incluye tráfico UDP ni de sockets Unix. `tasks` está disponible en Linux,
-Android, Windows, macOS, FreeBSD y NetBSD. `thread_kind` solo tiene sentido en
-Linux y Android, donde las tareas se exponen como procesos de hilo.
+devuelven `None`. macOS implementa `thread_count` desde
+`proc_taskinfo.pti_threadnum`; el resto de extensiones de proceso devuelven
+`None`. `network_usage` es solo TCP: Linux/Android leen `TCP_INFO`; Windows usa
+estadísticas extendidas TCP, donde activar la recolección de bytes normalmente
+requiere privilegios de administrador (`tcp_sockets` sí se rellena). No incluye
+tráfico UDP ni de sockets Unix. `tasks` está disponible en Linux, Android,
+Windows, macOS, FreeBSD y NetBSD; en macOS las tareas son los IDs de hilo de
+64 bits de `PROC_PIDLISTTHREADS` (`Pid` es `u64` en ese objetivo). `thread_kind`
+solo tiene sentido en Linux y Android, donde las tareas se exponen como procesos
+de hilo.
 
 Los refresh kinds seleccionan qué se refresca. Empieza en `nothing` y añade lo
 necesario; `everything` refresca todo lo soportado.
@@ -144,8 +150,10 @@ expone; la potencia de paquete usa RAPL o hwmon. Windows lee CPUID,
 `GetLogicalProcessorInformationEx` y `CallNtPowerInformation`,
 vendor/modelo/familia/stepping y microcódigo de CPU, y opcionalmente la
 temperatura de la zona térmica ACPI; la temperatura por CPU y la potencia quedan
-en `None`. Otras plataformas devuelven la lista de CPUs construida con los datos
-básicos y el resto de campos extendidos vacíos.
+en `None`. macOS rellena `vendor_id`/`model_name` desde sysctl y familia/modelo/
+stepping/microcódigo cuando se expone (Macs Intel); flags, topología, cachés y
+temperaturas quedan vacíos/`None`. Otras plataformas devuelven la lista de CPUs
+construida con los datos básicos y el resto de campos extendidos vacíos.
 
 ## Colecciones
 
@@ -203,13 +211,19 @@ requieren dos refrescos; los totales (`total_received`, ...) son acumulados.
 En Linux, Android y Windows, `Networks::routes`, `Networks::dns_servers`,
 `Networks::connections` y `Networks::neighbors` exponen rutas IPv4/IPv6,
 servidores DNS, sockets TCP/UDP abiertos y vecinos ARP/NDP (Linux/Android
-también listan sockets Unix). `NetworkData` también expone `duplex`, `carrier`,
+también listan sockets Unix). macOS implementa `Networks::neighbors` mediante
+mensajes de ruta `NET_RT_FLAGS`/`RTF_LLINFO` (las entradas resueltas se mapean a
+`Reachable`, las que no tienen MAC a `Incomplete`, y el flag de router sale de
+`RTF_ROUTER`). `NetworkData` también expone `duplex`, `carrier`,
 `carrier_changes` y contadores de descartes/multicast/colisiones/FIFO; Windows
 rellena `carrier` y los descartes desde `MIB_IF_ROW2` y deja el resto en
-`None`/`0`. `NetworkData::wireless` devuelve SSID, señal, calidad y frecuencia
-mediante nl80211/wireless extensions en Linux/Android y la API WLAN en Windows.
-Windows no expone inodos de socket ni UIDs numéricos, así que `inode` es `0` y
-`uid` es `None`. Otras plataformas devuelven colecciones vacías o `None`.
+`None`/`0`; macOS rellena `carrier` desde `IFF_RUNNING` y descartes/multicast/
+colisiones desde `if_data64`, dejando `duplex`/`carrier_changes` en `None` y
+errores FIFO en `0`. `NetworkData::wireless` devuelve SSID, señal, calidad y
+frecuencia mediante nl80211/wireless extensions en Linux/Android y la API WLAN
+en Windows. Windows no expone inodos de socket ni UIDs numéricos, así que
+`inode` es `0` y `uid` es `None`. Otras plataformas devuelven colecciones vacías
+o `None`.
 
 ## Usuarios y grupos
 

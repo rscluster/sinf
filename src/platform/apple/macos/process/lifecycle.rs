@@ -11,7 +11,7 @@ impl ProcessInner {
     }
 
     pub(crate) fn session_id(&self) -> Option<Pid> {
-        ffi::session_id(self.pid.0).map(Pid)
+        ffi::session_id(self.pid.as_pid_t()).map(|session| Pid::from(session as usize))
     }
 
     pub(crate) fn switch_updated(&mut self) -> bool {
@@ -27,6 +27,6 @@ impl ProcessInner {
     }
 
     pub(crate) fn open_files(&self) -> Option<usize> {
-        ffi::list_fd_count(self.pid.0)
+        ffi::list_fd_count(self.pid.as_pid_t())
     }
 }

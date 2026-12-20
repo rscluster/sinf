@@ -89,6 +89,6 @@ impl ProcessInner {
 
     pub(crate) fn kill_with(&self, signal: Signal) -> Option<bool> {
         let c_signal = crate::sys::system::convert_signal(signal)?;
-        Some(ffi::kill(self.pid.0, c_signal))
+        Some(ffi::kill(self.pid.as_pid_t(), c_signal))
     }
 }

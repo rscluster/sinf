@@ -121,6 +121,10 @@ impl ProcessInner {
         None
     }
 
+    pub(crate) fn thread_count(&self) -> Option<u32> {
+        None
+    }
+
     #[cfg(feature = "gpu")]
     pub(crate) fn gpu_usage(&self) -> Option<f32> {
         None

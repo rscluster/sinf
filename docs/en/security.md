@@ -25,6 +25,9 @@ Relevant risks:
 - Apple disk FFI resolves CoreFoundation keys inside `ffi/` only, skips missing
   keys/values, rejects NULL dictionary keys and type-checks values before
   conversion. Device names are NUL-terminated before `IOBSDNameMatching`.
+- Apple power-source FFI type-checks IOKit.ps CoreFoundation values before
+  converting them to plain Rust data, and macOS neighbour parsing bounds-checks
+  `sockaddr` lengths against the kernel-provided routing message size.
 - macOS process parsing reads the full `vip_path` buffer, caps process
   arguments and group buffers. macOS and Linux refresh processes over disjoint
   `&mut Process` entries instead of sharing a mutable map.
@@ -52,10 +55,11 @@ Relevant risks:
 ## Maturity and limits
 
 Hardware inventory is implemented by the Linux backend on Linux and Android
-(best effort on Android) and by the Windows backend through SMBIOS, SetupAPI
-and Win32. Windows inventory may expose serial numbers, asset tags and monitor
-IDs; redact them before logging. macOS, iOS, FreeBSD and NetBSD return
-`Error::Unsupported`.
+(best effort on Android), by the Windows backend through SMBIOS, SetupAPI and
+Win32, and partially by the macOS backend through IOKit.ps and SMC/HID. Windows
+inventory may expose serial numbers, asset tags and monitor IDs; macOS power
+supplies can expose battery serial numbers; redact them before logging. iOS,
+FreeBSD and NetBSD return `Error::Unsupported`.
 FFI-backed platform code still needs platform-specific review. GitHub Actions
 are pinned by commit SHA.
 

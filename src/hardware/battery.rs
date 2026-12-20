@@ -1,4 +1,4 @@
-/// Kind of a Linux power supply (`/sys/class/power_supply/*/type`).
+/// Kind of a power supply.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PowerSupplyKind {
@@ -74,11 +74,13 @@ pub struct Battery {
     pub technology: Option<String>,
 }
 
-/// A power supply entry from `/sys/class/power_supply`.
+/// A power supply entry.
 ///
-/// Values follow the Linux power supply sysfs ABI: energy is stored in µWh,
-/// charge in µAh, power in µW, voltage in µV, current in µA and temperature is
-/// converted from the raw tenths of a degree Celsius into °C.
+/// On Linux and Android this comes from `/sys/class/power_supply` and follows
+/// the kernel ABI: energy is stored in µWh, charge in µAh, power in µW, voltage
+/// in µV, current in µA and temperature is converted from tenths of a degree
+/// Celsius into °C. On macOS IOKit.ps sources are mapped to the same fields and
+/// units when exposed, with `capacity` reported as a percentage.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct PowerSupply {

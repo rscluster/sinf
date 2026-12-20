@@ -35,6 +35,10 @@ cargo build --no-default-features --features system,disk
 | FreeBSD + NetBSD helpers | `src/platform/bsd` |
 | Windows | `src/platform/windows` |
 
+El inventario hardware está implementado en Linux/Android, Windows y
+parcialmente en macOS (IOKit.ps y SMC/HID); iOS, FreeBSD y NetBSD devuelven
+`Error::Unsupported`.
+
 Los objetivos no soportados se rechazan en tiempo de compilación con un error claro.
 
 ## Notas por plataforma
@@ -42,7 +46,10 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
 - **Contenedores Linux y WSL** pueden no exponer los dispositivos
   `hwmon`/`thermal` del host; los componentes pueden quedar vacíos o no
   coincidir con el host.
-- **Sandbox de Apple**: usa `apple-sandbox` para evitar APIs restringidas en builds de App Store.
+- **Sandbox de Apple**: usa `apple-sandbox` para evitar APIs restringidas en
+  builds de App Store. En macOS desactiva la enumeración de procesos, las
+  señales y los sensores de componentes; memoria, CPU, red y suministros de
+  energía vía IOKit.ps siguen disponibles.
 - **Multithread en Apple**: en macOS, `multithread` usa `rayon` para el refresco
   de procesos; `apple-sandbox` lo mantiene secuencial. Los montajes de red se
   filtran con `MNT_LOCAL` antes de cualquier consulta de propiedades
@@ -50,10 +57,12 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
 - **Raspberry Pi**: la compilación cruzada suele ser más rápida que compilar en
   el dispositivo. Ver [CONTRIBUTING.md](../../CONTRIBUTING.md#cross-compilation-raspberry-pi-example).
 - **Inventario hardware** está implementado por el backend Linux en Linux y
-  Android (con cobertura parcial en Android) y por el backend Windows (SMBIOS,
-  SetupAPI y Win32). Windows deja vacías las secciones de firmware que el
-  hipervisor omite. macOS, iOS, FreeBSD y NetBSD devuelven
-  `Error::Unsupported` o campos vacíos.
+  Android (con cobertura parcial en Android), por el backend Windows (SMBIOS,
+  SetupAPI y Win32) y parcialmente en macOS (suministros/baterías vía IOKit.ps y
+  sensores de temperatura SMC/HID cuando `component` está activo). Windows deja
+  vacías las secciones de firmware que el hipervisor omite; macOS deja vacías
+  firmware, PCI, USB, pantallas y almacenamiento. iOS, FreeBSD y NetBSD
+  devuelven `Error::Unsupported`.
 - **Detalles extendidos de sistema, discos, red y procesos** (zram, NUMA, PSI,
   topología de CPU, particiones, salud/SMART de disco, rutas, DNS, sockets,
   wireless, namespaces y etiquetas de seguridad) están implementados en Linux
@@ -67,9 +76,13 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
   ficheros abiertos de procesos, nivel de integridad del token, SID de grupos
   del token, número de hilos y estadísticas extendidas TCP, además de detalles
   de suministro de batería, puntos de disparo térmico ACPI, propiedades de
-  enlace PCIe y nodo NUMA. Los campos no soportados devuelven valores básicos,
-  colecciones vacías o `None`. macOS, iOS, FreeBSD y NetBSD usan el fallback
-  básico.
+  enlace PCIe y nodo NUMA. macOS implementa suministros/baterías, sensores de
+  temperatura, detalles de enlace de red (`carrier`, descartes, multicast,
+  colisiones), vecinos ARP/NDP, `tasks()`/`thread_count()` con IDs de 64 bits,
+  identidad de CPU (`vendor_id`, `model_name` y en Macs Intel familia/modelo/
+  stepping/microcódigo) y detección de hipervisor. Los campos no soportados
+  devuelven valores básicos, colecciones vacías o `None`. iOS, FreeBSD y NetBSD
+  usan el fallback básico.
 - **El uso de red por proceso** es solo TCP. Linux/Android leen `TCP_INFO`;
   Windows usa estadísticas extendidas TCP, donde la recolección de bytes
   normalmente requiere privilegios de administrador. No incluye tráfico UDP ni

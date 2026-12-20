@@ -46,10 +46,10 @@ pub(crate) fn wait_process(pid: crate::Pid) -> Option<std::process::ExitStatus> 
     let mut status = 0;
     // Attempt to wait.
     unsafe {
-        if retry_eintr!(libc::waitpid(pid.0, &mut status, 0)) < 0 {
+        if retry_eintr!(libc::waitpid(pid.as_pid_t(), &mut status, 0)) < 0 {
             // The attempt failed for a non-child process, so poll until the process ends.
             let duration = std::time::Duration::from_millis(10);
-            while libc::kill(pid.0, 0) == 0 {
+            while libc::kill(pid.as_pid_t(), 0) == 0 {
                 std::thread::sleep(duration);
             }
         }

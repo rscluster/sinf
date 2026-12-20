@@ -164,6 +164,9 @@ impl Process {
     }
 
     /// Returns the tasks run by this process, or `None` when there are none.
+    ///
+    /// On Linux and Android tasks are thread processes; on macOS they are the
+    /// 64-bit thread IDs reported by `PROC_PIDLISTTHREADS`.
     pub fn tasks(&self) -> Option<&HashSet<Pid>> {
         cfg_select! {
             any(target_os = "linux", target_os = "android") => {

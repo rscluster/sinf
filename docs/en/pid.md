@@ -4,7 +4,8 @@
 
 | Platform | Underlying type |
 |---|---|
-| Linux, Android, macOS, iOS, FreeBSD, NetBSD | `pid_t` |
+| Linux, Android, iOS, FreeBSD, NetBSD | `pid_t` |
+| macOS | `u64` (wide enough for 64-bit thread IDs in `Process::tasks()`) |
 | Windows | `usize` |
 
 ## Conversions
