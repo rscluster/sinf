@@ -32,7 +32,7 @@
 - **Modular by domain**: enable only the features you need.
 - **Safe public API**: public modules use `#![forbid(unsafe_code)]`; OS access stays behind safe platform wrappers.
 - **Direct reads**: uses `procfs`/`sysfs`, Win32, IOKit and BSD syscalls. On Linux the default build depends only on `libc`; platform crates are used only on their targets.
-- **Hardware inventory**: BIOS/SMBIOS (including empty memory slots), RAM modules, PCI/PCIe link details, USB, power supplies (batteries, UPS, mains), hwmon sensors, displays and storage on Linux, Android and Windows.
+- **Hardware inventory**: BIOS/SMBIOS (including empty memory slots), RAM modules, PCI/PCIe link details, USB, power supplies (batteries, UPS, mains), hwmon/SMC/ACPI sensors, displays and storage on Linux, Android, Windows and partially on macOS.
 - **Checked**: cross-platform CI, fuzzing, `cargo audit` and `cargo deny`.
 
 ## Supported platforms
@@ -94,7 +94,7 @@ The rustdoc API is available at <https://docs.rs/sinf>.
 
 ```toml
 [dependencies]
-sinf = "0.1.1"
+sinf = "0.1.2"
 ```
 
 Default features: `system`, `disk`, `component`, `gpu`, `network`, `user`, `hardware`.
@@ -138,7 +138,7 @@ the [system guide](https://github.com/rscluster/sinf/blob/main/docs/snippets/sys
 | `gpu` | yes | GPU identity, usage and memory |
 | `network` | yes | Interfaces, addresses, traffic, link details, ARP/NDP neighbours, routes, DNS, sockets and wireless |
 | `user` | yes | Local users and groups |
-| `hardware` | yes | Firmware, SMBIOS memory slots, PCI/PCIe, USB, power supplies, hwmon sensors, displays and storage |
+| `hardware` | yes | Firmware, SMBIOS memory slots, PCI/PCIe, USB, power supplies, sensors, displays and storage |
 | `serde` | no | Serialization/deserialization of supported types |
 | `multithread` | no | Parallel refresh and detail collection with `rayon` on all backends |
 

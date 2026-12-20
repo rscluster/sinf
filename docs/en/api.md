@@ -8,12 +8,12 @@ reference; this page summarizes the public surface and the common patterns.
 
 | Module | Feature | Main types |
 |---|---|---|
-| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
-| `sinf::system` | `system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `KillError`, `ThreadKind`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork` |
+| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::system` | `system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `CGroupDetails`, `CGroupMemory`, `CGroupCpu`, `CGroupPids`, `CGroupIo`, `ProcessLimit`, `ProcessLimits`, `ProcessCapabilities`, `VirtualizationInfo`, `KillError`, `ThreadKind`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork` |
 | `sinf::disk` | `disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage` |
 | `sinf::component` | `component` | `Component`, `Components` |
 | `sinf::gpu` | `gpu` | `Gpu`, `Gpus`, `PCI` |
-| `sinf::network` | `network` | `Networks`, `NetworkData`, `MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `Route`, `Connection`, `WirelessInfo` |
+| `sinf::network` | `network` | `Networks`, `NetworkData`, `MacAddr`, `IpNetwork`, `InterfaceOperationalState`, `LinkDuplex`, `Neighbor`, `NeighborState`, `Route`, `Connection`, `WirelessInfo` |
 | `sinf::user` | `user` | `User`, `Users`, `Group`, `Groups` |
 | `sinf::common` | shared | `DiskUsage`, `Uid`, `Gid` |
 | `sinf::prelude` | shared | Convenience re-exports |
@@ -52,11 +52,14 @@ previous snapshot is kept instead of panicking.
 ## Hardware inventory
 
 `Hardware::new()` returns a snapshot with firmware (BIOS/board/chassis and
-SMBIOS memory modules), PCI devices, USB devices, batteries, sensors, displays
-and physical storage devices. `Hardware::refresh()` reloads it. Network
-devices include `bus_type`, `is_wireless` and, for USB interfaces, the
-correlated `UsbNetworkInfo` (vendor/product/serial) without adding non-network
-USB devices to the list.
+SMBIOS memory modules, including empty slots via `MemoryDevice::is_populated`),
+PCI devices (link speed/width, NUMA node and IOMMU group on Linux/Android),
+USB devices, batteries, all power supplies (`PowerSupply`/`PowerSupplyKind`),
+sensors (`Sensor`/`SensorKind` with `min`/`max`/`critical`/`alarm`, humidity,
+energy and read-only PWM where exposed), displays and physical storage devices.
+`Hardware::refresh()` reloads it. Network devices include `bus_type`,
+`is_wireless` and, for USB interfaces, the correlated `UsbNetworkInfo`
+(vendor/product/serial) without adding non-network USB devices to the list.
 
 Hardware inventory is implemented by the Linux backend on Linux and Android
 through sysfs/procfs, by the Windows backend through SMBIOS, SetupAPI and Win32
@@ -91,11 +94,11 @@ Key groups of methods:
   `processes_by_exact_name`.
 - CPU: `cpus`, `global_cpu_usage`.
 - Memory: `total_memory`, `free_memory`, `available_memory`, `used_memory`,
-  `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`.
+  `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `cgroup_details`.
 - Static information: `name`, `kernel_version`, `os_version`,
   `long_os_version`, `distribution_id`, `distribution_id_like`,
   `kernel_long_version`, `host_name`, `cpu_arch`, `uptime`, `boot_time`,
-  `load_average`, `physical_core_count`, `open_files_limit`.
+  `load_average`, `physical_core_count`, `open_files_limit`, `virtualization`.
 
 `Process` exposes the process identity, command line, executable, cwd, root,
 environment, memory, CPU, disk usage, status, user/group IDs, tasks and signal
@@ -152,6 +155,21 @@ exposed (Intel Macs); flags, topology, caches and temperatures remain
 empty/`None`. Other platforms return the per-CPU list built from the basic CPU
 data with the remaining extended fields empty.
 
+### Cgroups and virtualization
+
+`System::cgroup_details()` and `Process::cgroup()` return `CGroupDetails` with
+the hierarchy version, path, controllers, `CGroupMemory`, `CGroupCpu`,
+`CGroupPids`, `CGroupIo` and `MemoryPressure`. Cgroup v2 is fully supported on
+Linux/Android; v1 is best effort for memory, CPU and pids. Fields that are
+unavailable or unlimited are `None`; other platforms return `None`.
+
+`System::virtualization()` returns `VirtualizationInfo` with optional
+`hypervisor` and `container` names. Detection is best-effort on Linux/Android
+from DMI strings, marker files and cgroup paths, and on Windows from
+firmware/registry strings, CPUID and environment markers; macOS checks
+`sysctl kern.hv_vmm_present`. No external commands, daemons or sockets are used.
+Other platforms return `None` fields.
+
 ## Collections
 
 `Disks`, `Components`, `Gpus`, `Users`, `Groups` and `Networks` follow the same
@@ -203,7 +221,8 @@ platforms.
 two refreshes; total counters (`total_received`, ...) are accumulated.
 
 `MacAddr` and `IpNetwork` parse from strings and implement `Display`.
-`InterfaceOperationalState` mirrors the RFC 2863 interface states.
+`InterfaceOperationalState` mirrors the RFC 2863 interface states; `LinkDuplex`
+reports `Full` or `Half` where the platform exposes duplex mode.
 
 On Linux, Android and Windows, `Networks::routes`, `Networks::dns_servers`,
 `Networks::connections` and `Networks::neighbors` expose IPv4/IPv6 routes,

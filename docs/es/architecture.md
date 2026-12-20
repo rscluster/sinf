@@ -43,12 +43,12 @@ Los módulos públicos de dominio llaman a `sys` y se mantienen independientes d
 
 Los backends grandes están divididos por responsabilidad:
 
-- `linux/process/`: `inner`, `refresh`, helpers de parseo, escaneo fdinfo `gpu`, `status`, `tests`.
-- `linux/system/`: `inner` (refresh), `info` (`/proc`, os-release), `tests`.
-- `linux/cgroup/`: `limits`, `parse`, `types`, `tests`.
+- `linux/process/`: `inner`, `refresh`, `details`, `extra`, `network`, helpers de parseo, escaneo fdinfo `gpu`, `status`, `tests`.
+- `linux/system/`: `inner` (refresh), `info` (`/proc`, os-release), `cpu_details/{mod,identity,parallel,sensors,topology}`, `memory_details/{mod,edac,numa,pressure,zram}`, `virtualization`, `tests`.
+- `linux/cgroup/`: `details`, `limits`, `parse`, `types`, `tests`.
 - `linux/cpu/`: parseo de `cpuinfo`, tablas ARM, `tests`.
 - `linux/motherboard/`: lectores `dmi` y `device_tree`.
-- `linux/network/`: `data`, `state`, `sysfs`, `tests`.
+- `linux/network/`: `details`, `nl80211`, `state`, `sysfs`, `wireless`, `neighbors`, `tests`.
 - `linux/utils/`: helpers `fs` y `parse`.
 - `gpu/`: `device`, `gpus`, `pci` y `vendor/` (lookup + `ids/` por rangos).
 - `linux/gpu/`: helpers `sysfs`, `nvidia`, `vulkan`.
@@ -73,7 +73,7 @@ Los backends grandes están divididos por responsabilidad:
 - `freebsd/utils/`, `netbsd/utils/`: `sysctl`, `strings` y helpers propios
   `kenv` o `process`.
 - `linux/`: `cpu/{wrapper,values,inner,frequency,topology}`,
-  `system/{cpu,memory,process,state,info_methods}`.
+  `system/{cpu,memory,process,state,info,info_methods}`.
 - `windows/`: `cpu/{mod,topology}`, `disk/{details,enumerate,inner}`,
   `ffi/{disk_details,handles,network_details,power,tcp_stats,wireless}`,
   `ffi/smbios/{table,types}`, `gpu`, `hardware/`, `network/{details,table}`,
@@ -81,7 +81,7 @@ Los backends grandes están divididos por responsabilidad:
   `system/{cpu,cpu_details,info,inner,memory,memory_details,process}`,
   `users/{groups}`, y el helper `parallel` basado en rayon de Windows.
 - `platform/network_data/`: contadores y snapshots compartidos por todos los backends.
-- Dominios de API: `disk/{drive,disks,kind}`, `component/{sensor,components}`, `user/{account,group,users,groups}`.
+- Dominios de API: `system/{core,cpu,cpu_info,memory_info,process,process_ext,cgroup_info,virtualization,...}`, `disk/{drive,disks,kind}`, `component/{sensor,components}`, `network/{data,details,state,networks}`, `hardware/{battery,firmware,pci,sensor,...}`, `user/{account,group,users,groups}`.
 - `support/`: `error.rs`, `debug/` (por dominio), `macros`, `utils`, `serde`,
   `impl_get_set`.
 - `windows/process/`, `windows/system/`, `apple/system/`, `apple/macos/process/`,
