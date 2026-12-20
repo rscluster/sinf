@@ -47,8 +47,11 @@
 
 Hardware inventory is implemented by the Linux backend on Linux and Android
 (best effort on Android), and by the Windows backend using SMBIOS, SetupAPI and
-Win32 APIs. macOS, iOS, FreeBSD and NetBSD return `Error::Unsupported` for the
-`hardware` module. Minimum supported Rust version: **1.95**.
+Win32 APIs. On macOS the `hardware` module reports power supplies, batteries and
+temperature sensors through IOKit.ps and the existing SMC/HID component backend;
+the remaining sections are empty. iOS, FreeBSD and NetBSD return
+`Error::Unsupported` for the `hardware` module. Minimum supported Rust version:
+**1.95**.
 
 ### Extended coverage and limits
 
@@ -56,16 +59,16 @@ New detail methods are implemented per platform using direct OS interfaces. When
 a platform, kernel interface or permission does not expose a value, the field is
 `None`, `0` or an empty collection; the library does not synthesize values.
 
-| Area | Linux / Android | Windows | macOS / iOS / FreeBSD / NetBSD |
-|---|---|---|---|
-| Power supplies (`Hardware::power_supplies`) | All `/sys/class/power_supply` entries: battery, UPS, mains, USB and wireless, with online/present, capacity, energy, charge, power, voltage, current, time remaining, cycles and temperature | AC mains status from `GetSystemPowerStatus`; system battery plus per-device battery-class details (energies, voltage, power/current, cycles, chemistry, temperature) through `IOCTL_BATTERY_QUERY_*` and `CallNtPowerInformation` fallback; UPS/USB/wireless supplies and charge counters are `None` | `hardware` module returns `Error::Unsupported` |
-| hwmon sensors (`Hardware::sensors`) | Temperature, fan, voltage, current, power, humidity, cumulative energy and read-only PWM (0-255), including `min`/`max`/`critical` thresholds and `alarm` | ACPI thermal zone temperature plus critical and passive trip points from WMI when available; humidity, energy, PWM, `min` and `alarm` are `None`/absent | `hardware` module returns `Error::Unsupported` |
-| Network link details (`NetworkData`) | `duplex`, `carrier`, `carrier_changes`, dropped/multicast/collision and FIFO error counters from `/sys/class/net`; existing link speeds | Existing speed/state/traffic fields plus `carrier` and dropped counters (`InDiscards`/`OutDiscards`) from `MIB_IF_ROW2`; `duplex`, `carrier_changes`, multicast, collision and FIFO counters remain `None`/`0` | Existing backend fields; the new Linux sysfs fields are `None`/`0` |
-| Neighbours (`Networks::neighbors`) | IPv4/IPv6 neighbour table through netlink `RTM_GETNEIGH`, with an IPv4 `/proc/net/arp` fallback | IPv4/IPv6 neighbour table through `GetIpNetTable2` with state, MAC, interface alias and router flag | Empty |
-| Process details (`Process`) | `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`, `cgroup_path` and `cgroup` from `/proc/<pid>` | `supplementary_groups` from process token group SIDs and `thread_count` from Toolhelp snapshots; `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, OOM scores, `cgroup_path` and `cgroup` are `None` | `None` |
-| Cgroup details (`System::cgroup_details`, `Process::cgroup`) | Cgroup v2 complete (controllers, memory, CPU, pids, I/O, pressure); cgroup v1 best effort for memory, CPU and pids; v1 I/O accounting is not parsed | `None` | `None` |
-| Inventory extras | SMBIOS memory slots with `is_populated`, PCIe current/max link speed and width, NUMA node, IOMMU group, CPU vendor/model/family/stepping/microcode | SMBIOS memory slots with `is_populated`; PCIe current/max link speed and width and NUMA node from SetupAPI device properties when exposed; CPU vendor/model/family/stepping/microcode; IOMMU group is `None` | `hardware` module returns `Error::Unsupported` |
-| Virtualization (`System::virtualization`) | Best-effort hypervisor detection from DMI strings and container detection from marker files and cgroup paths; no external commands, daemons or sockets | Best-effort hypervisor detection from firmware/registry strings and the CPUID hypervisor signature; container detection from well-known environment markers; no external commands, daemons or sockets | `None` fields |
+| Area | Linux / Android | Windows | macOS | iOS / FreeBSD / NetBSD |
+|---|---|---|---|---|
+| Power supplies (`Hardware::power_supplies`) | All `/sys/class/power_supply` entries: battery, UPS, mains, USB and wireless, with online/present, capacity, energy, charge, power, voltage, current, time remaining, cycles and temperature | AC mains status from `GetSystemPowerStatus`; system battery plus per-device battery-class details (energies, voltage, power/current, cycles, chemistry, temperature) through `IOCTL_BATTERY_QUERY_*` and `CallNtPowerInformation` fallback; UPS/USB/wireless supplies and charge counters are `None` | `power_supplies` and `batteries` from IOKit.ps: battery/UPS sources plus an AC mains entry when providing power, with present, charging status, capacity, health, serial and voltage/current/power/time/temperature when exposed; other hardware sections stay empty | `hardware` module returns `Error::Unsupported` |
+| hwmon sensors (`Hardware::sensors`) | Temperature, fan, voltage, current, power, humidity, cumulative energy and read-only PWM (0-255), including `min`/`max`/`critical` thresholds and `alarm` | ACPI thermal zone temperature plus critical and passive trip points from WMI when available; humidity, energy, PWM, `min` and `alarm` are `None`/absent | Temperature sensors from the Apple SMC/HID component backend when the `component` feature is enabled (`min`/`alarm` and non-temperature kinds are `None`/absent) | `hardware` module returns `Error::Unsupported` |
+| Network link details (`NetworkData`) | `duplex`, `carrier`, `carrier_changes`, dropped/multicast/collision and FIFO error counters from `/sys/class/net`; existing link speeds | Existing speed/state/traffic fields plus `carrier` and dropped counters (`InDiscards`/`OutDiscards`) from `MIB_IF_ROW2`; `duplex`, `carrier_changes`, multicast, collision and FIFO counters remain `None`/`0` | `carrier` from `IFF_RUNNING`; `rx_dropped` (`ifi_iqdrops`), `tx_dropped` (`ifmd_snd_drops`), multicast and collision counters from `if_data64`; `duplex` and `carrier_changes` are `None`, FIFO errors are `0` | Existing backend fields; the new counters are `None`/`0` |
+| Neighbours (`Networks::neighbors`) | IPv4/IPv6 neighbour table through netlink `RTM_GETNEIGH`, with an IPv4 `/proc/net/arp` fallback | IPv4/IPv6 neighbour table through `GetIpNetTable2` with state, MAC, interface alias and router flag | IPv4/IPv6 ARP/NDP entries through `NET_RT_FLAGS`/`RTF_LLINFO`; resolved entries map to `Reachable`, entries without a MAC to `Incomplete`, and the router flag comes from `RTF_ROUTER` | Empty |
+| Process details (`Process`) | `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`, `cgroup_path` and `cgroup` from `/proc/<pid>` | `supplementary_groups` from process token group SIDs and `thread_count` from Toolhelp snapshots; `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, OOM scores, `cgroup_path` and `cgroup` are `None` | `thread_count` from `proc_taskinfo.pti_threadnum`; `tasks()` returns the 64-bit thread IDs reported by `PROC_PIDLISTTHREADS`; `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, OOM scores, `supplementary_groups`, `cgroup_path` and `cgroup` are `None` | `None` |
+| Cgroup details (`System::cgroup_details`, `Process::cgroup`) | Cgroup v2 complete (controllers, memory, CPU, pids, I/O, pressure); cgroup v1 best effort for memory, CPU and pids; v1 I/O accounting is not parsed | `None` | `None` | `None` |
+| Inventory extras | SMBIOS memory slots with `is_populated`, PCIe current/max link speed and width, NUMA node, IOMMU group, CPU vendor/model/family/stepping/microcode | SMBIOS memory slots with `is_populated`; PCIe current/max link speed and width and NUMA node from SetupAPI device properties when exposed; CPU vendor/model/family/stepping/microcode; IOMMU group is `None` | CPU vendor/model from `Cpu`/sysctl and family/model/stepping/microcode via sysctl when exposed (Intel Macs); SMBIOS, PCIe, NUMA and IOMMU are absent | `hardware` module returns `Error::Unsupported` or basic values |
+| Virtualization (`System::virtualization`) | Best-effort hypervisor detection from DMI strings and container detection from marker files and cgroup paths; no external commands, daemons or sockets | Best-effort hypervisor detection from firmware/registry strings and the CPUID hypervisor signature; container detection from well-known environment markers; no external commands, daemons or sockets | Hypervisor from `sysctl kern.hv_vmm_present` (`Virtual machine`); container detection is `None` | `None` fields |
 
 Autonegotiation is deliberately not reported: Linux `/sys/class/net` does not
 expose it and this library does not issue ethtool ioctls. PWM sensor values are
@@ -101,11 +104,13 @@ Linux and Android, with a native subset on Windows (memory cache, CPU identity/
 topology/caches/flags/frequency/microcode, partitions, SMART health, routes,
 DNS, sockets, wireless, neighbour table, link carrier/drop counters, process
 priority/affinity/I/O/integrity/group SIDs/thread count, open-file list and TCP
-statistics). Windows hardware inventory uses SMBIOS, SetupAPI and Win32,
-including battery class details, ACPI thermal trip points, PCIe link properties
-and NUMA node. The new power supply, hwmon, network, process, cgroup, PCIe and
-virtualization details follow the platform matrix above. Unsupported fields
-return basic values, empty collections or `None`.
+statistics) and on macOS (power supplies, temperature sensors, network link
+details, ARP/NDP neighbours, 64-bit task/thread enumeration, CPU identity and
+virtualization detection). Windows hardware inventory uses SMBIOS, SetupAPI and
+Win32, including battery class details, ACPI thermal trip points, PCIe link
+properties and NUMA node. The new power supply, hwmon, network, process, cgroup,
+PCIe and virtualization details follow the platform matrix above. Unsupported
+fields return basic values, empty collections or `None`.
 
 ## Quick start
 

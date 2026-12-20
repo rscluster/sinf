@@ -1,8 +1,15 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 
+#[cfg(target_os = "macos")]
+use crate::network::Neighbor;
 use crate::network::refresh_networks_addresses;
 use crate::{Error, NetworkData};
+
+#[cfg(target_os = "macos")]
+pub(crate) fn neighbors() -> Vec<Neighbor> {
+    crate::sys::inner::network::neighbors()
+}
 
 pub(crate) struct NetworksInner {
     pub(crate) interfaces: HashMap<OsString, NetworkData>,

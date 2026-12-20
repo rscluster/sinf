@@ -113,6 +113,12 @@ impl NetworkDataInner {
         self.updated = true;
     }
 
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        windows
+    ))]
     pub(crate) fn set_link_details(&mut self, link_details: LinkDetails) {
         self.link_details = link_details;
     }

@@ -9,6 +9,7 @@
 - Network link details (`duplex`, `carrier`, `carrier_changes`, dropped/multicast/collision/FIFO counters) and ARP/NDP neighbour discovery via `Networks::neighbors`.
 - Process details: resource limits, capabilities, seccomp mode, `no_new_privs`, OOM scores, supplementary groups, thread count, cgroup path and detailed cgroup information (`CGroupDetails`).
 - Inventory additions: SMBIOS empty memory slots (`MemoryDevice::is_populated`), PCIe link speed/width, NUMA node and IOMMU group, CPU identity and microcode fields, and best-effort virtualization/container detection (`System::virtualization`).
+- macOS native implementations: `Hardware::power_supplies`/`batteries` through IOKit.ps and temperature sensors through the SMC/HID component backend (when `component` is enabled); network link details (`carrier` from `IFF_RUNNING`, input/send queue drops, multicast and collisions from `if_data64`) and ARP/NDP `Networks::neighbors` through `NET_RT_FLAGS`/`RTF_LLINFO`; `Process::thread_count` from `proc_taskinfo.pti_threadnum` and 64-bit `Process::tasks`; CPU identity fields (`vendor_id`, `model_name`, and family/model/stepping/microcode when sysctl exposes them); `System::virtualization` via `sysctl kern.hv_vmm_present`.
 - Security workflow now runs on pushes and pull requests to `main` and monthly, auditing the committed `Cargo.lock` with `cargo audit --deny warnings` and `cargo deny`; dependencies updated to the latest stable versions compatible with MSRV 1.95.
 
 ## [v0.1.1] - 2026-12-06
@@ -89,9 +90,9 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 - Extended system, disk, network and process APIs are implemented on Linux and
-  Android. Other platforms return basic values, empty collections or `None`;
-  Windows/macOS/FreeBSD/NetBSD task enumeration is implemented but cross-target
-  compilation and runtime validation are still pending. Native SMART reads
+  Android, with native subsets on Windows and macOS. Other platforms return
+  basic values, empty collections or `None`; Windows/macOS/FreeBSD/NetBSD task
+  enumeration is implemented, with macOS runtime-validated. Native SMART reads
   cannot be exercised without privileges.
 - `multithread` now also parallelizes IPv4/IPv6 route reads, socket-table
   parsing, hardware inventory sections, CPU details (32+ CPUs) and partition
@@ -121,6 +122,10 @@ All notable changes to this project will be documented in this file.
   created without touching the map. The Apple and Linux
   `ffi/concurrency.rs` `UnsafeCell` helpers were removed.
   `apple-sandbox` keeps process refresh sequential.
+- macOS `Pid` is 64-bit so it can hold the 64-bit thread IDs returned by
+  `Process::tasks()`; other platforms keep their existing `Pid` representation.
+  `NetworkDataInner::set_link_details` is compiled only on backends that use it
+  (Linux, Android, Windows and macOS), avoiding `allow(dead_code)`.
 
 ### Fixed
 
@@ -164,6 +169,17 @@ All notable changes to this project will be documented in this file.
 - Linux 32-bit builds now compile: the `sg_io_hdr` size assertion follows the
   target pointer width.
 - Linux `multithread` process refresh no longer aliases a shared process map.
+- macOS `Process::tasks()` now returns the 64-bit thread IDs from
+  `PROC_PIDLISTTHREADS` instead of `None`; added macOS tests for tasks and
+  `thread_count()`.
+- `apple-sandbox` tests now account for the stubbed macOS process list, disabled
+  signals, sandbox memory behavior and empty process list; the macOS test suite
+  passes with `--features apple-sandbox` and `--all-features`.
+- macOS strict builds (`RUSTFLAGS=-Dwarnings` and Clippy `-D warnings`) no
+  longer fail on the unused `NetworkDataInner::set_link_details` method.
+- Fixed macOS `NetworkDataInner::set_link_details` cfg gating and added
+  IOKit.ps/CoreFoundation FFI helpers for power sources in
+  `platform/apple/ffi/power.rs`.
 
 ### Security
 
@@ -193,6 +209,11 @@ All notable changes to this project will be documented in this file.
 - Documented the Apple/macOS FFI boundary, `VolumeProperties`, filtered network
   mounts and the sound rayon process-refresh design in the English and Spanish
   architecture, structure, features and security guides.
+- Documented the macOS native subset (IOKit.ps power supplies/batteries, SMC/HID
+  temperature sensors, network link details and neighbours, 64-bit tasks/thread
+  count, CPU identity and virtualization), updated platform matrices in the
+  README and English/Spanish usage, API and features guides, and noted the
+  `apple-sandbox` behavior on macOS.
 
 [v0.1.1]: https://github.com/rscluster/sinf/compare/v0.1.0...v0.1.1
 

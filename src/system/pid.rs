@@ -43,13 +43,17 @@ macro_rules! pid_decl {
 }
 
 cfg_select! {
+    target_os = "macos" => {
+        // macOS thread IDs reported by `PROC_PIDLISTTHREADS` are 64-bit, so
+        // `Pid` must be wide enough to store them for `Process::tasks()`.
+        pid_decl!(u64);
+    }
     all(
         any(
             target_os = "freebsd",
             target_os = "netbsd",
             target_os = "linux",
             target_os = "android",
-            target_os = "macos",
             target_os = "ios",
         )
     ) => {
@@ -59,5 +63,24 @@ cfg_select! {
     }
     _ => {
         pid_decl!(usize);
+    }
+}
+
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "netbsd"
+))]
+impl Pid {
+    pub(crate) fn as_pid_t(self) -> libc::pid_t {
+        self.0
+    }
+}
+
+#[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
+impl Pid {
+    pub(crate) fn as_pid_t(self) -> libc::pid_t {
+        self.0 as libc::pid_t
     }
 }

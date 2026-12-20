@@ -32,6 +32,8 @@ pub(crate) mod mach;
 pub(crate) mod network;
 #[cfg(feature = "disk")]
 pub(crate) mod objc;
+#[cfg(all(target_os = "macos", feature = "hardware"))]
+pub(crate) mod power;
 #[cfg(all(
     target_os = "macos",
     feature = "system",

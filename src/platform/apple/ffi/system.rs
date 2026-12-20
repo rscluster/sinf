@@ -146,3 +146,8 @@ pub(crate) fn clock_ticks_per_sec() -> Option<i64> {
     let value = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     (value != -1).then_some(value)
 }
+
+#[cfg(target_os = "macos")]
+pub(crate) fn is_virtual_machine() -> Option<bool> {
+    sysctl_u32(b"kern.hv_vmm_present\0").map(|value| value != 0)
+}

@@ -3,8 +3,10 @@
 
 //! Hardware inventory: firmware, PCI, USB, power, sensors, displays and storage.
 //!
-//! Windows uses SMBIOS, SetupAPI and Win32 APIs; unavailable firmware sections
-//! are left empty instead of failing the whole inventory.
+//! Windows uses SMBIOS, SetupAPI and Win32 APIs; macOS uses IOKit.ps for power
+//! supplies/batteries and the SMC/HID component backend for temperature
+//! sensors. Unavailable sections are left empty instead of failing the whole
+//! inventory.
 
 mod battery;
 mod display;

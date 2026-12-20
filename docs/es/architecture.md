@@ -57,13 +57,15 @@ Los backends grandes están divididos por responsabilidad:
 - `linux/disk/`: `helpers` (parseo de dispositivo/montaje), `stats` (/proc/diskstats), `tests`.
 - `apple/`: `cpu/{brand,frequency,usage}`, `disk/{inner,list,new}`,
   `gpu/{info,inner,pci}`, `process/{inner,status}`,
-  `system/{cpu,memory,process,info_methods}`,
-  `ffi/{disk,gpu,io_kit,mach,network,objc,process,system,users}` y
+  `system/{cpu,cpu_details,memory,process,info_methods,virtualization}`,
+  `ffi/{disk,gpu,io_kit,mach,network,objc,power,process,system,users}` y
   `sandbox/` para stubs restringidos. Las claves de volúmenes y los
   diccionarios de propiedades se exponen con `VolumeKey`/`VolumeProperties`
   en `ffi/disk.rs`.
 - `apple/macos/`: `component/{arm/{client,sensor},x86/{io_service,smc}}`,
-  `ffi/{cpu,disk,hid,smc,system}`, `process/{cpu,info,list,update}`.
+  `ffi/{cpu,disk,hid,smc,system}`, `hardware/{mod,power}`,
+  `network.rs` (detalles de enlace y vecinos) y
+  `process/{accessors,cpu,info,list,lifecycle,tasks,update}`.
 - `bsd/`: `sysctl`, `network/{data,state}`, `component` compartido, `gpu`,
   `system_common` y el núcleo compartido `network_data`.
 - `freebsd/disk/`, `netbsd/disk/`: `inner`, `io`, `list`, `values`
@@ -94,7 +96,8 @@ Cada backend implementa el mismo conjunto de dominios:
 - `network`
 - `users`, `groups`
 - `motherboard`, `product`
-- `hardware` (backend Linux; stub en otras plataformas)
+- `hardware` (backend Linux, Windows y macOS parcial; stub en otras
+  plataformas)
 
 ### Backend Apple/macOS
 
@@ -104,6 +107,12 @@ Cada backend implementa el mismo conjunto de dominios:
 - `VolumeUrl` posee el `CFURL` retenido dentro de la capa FFI. Las claves IOKit
   de disco y las propiedades de IOPlatform viven en
   `platform/apple/macos/ffi/` y `platform/apple/ffi/io_kit.rs`.
+- Los diccionarios de fuentes de energía de IOKit.ps se convierten a valores
+  Rust planos en `platform/apple/ffi/power.rs`; el mapeo y la clasificación
+  viven en `platform/apple/macos/hardware/power.rs`. Los detalles de enlace y
+  los vecinos de la tabla de rutas de macOS se obtienen en
+  `platform/apple/ffi/network.rs` y se mapean en
+  `platform/apple/macos/network.rs`.
 - Con `multithread`, el refresco de procesos de macOS y Linux actualiza las
   entradas existentes mediante referencias `&mut Process` disjuntas recogidas
   del mapa y crea los procesos nuevos sin tocar el mapa. Ningún worker recibe un

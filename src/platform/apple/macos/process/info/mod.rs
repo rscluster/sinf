@@ -16,17 +16,17 @@ pub(super) use self::paths::get_cwd_root;
 use super::ProcessInner;
 
 pub(super) fn get_task_info(pid: Pid) -> libc::proc_taskinfo {
-    ffi::task_info(pid.0)
+    ffi::task_info(pid.as_pid_t())
 }
 
 pub(super) fn get_bsd_info(pid: Pid) -> Option<libc::proc_bsdinfo> {
-    ffi::bsd_info(pid.0)
+    ffi::bsd_info(pid.as_pid_t())
 }
 
 pub(super) fn get_parent(info: &libc::proc_bsdinfo) -> Option<Pid> {
-    match info.pbi_ppid as i32 {
+    match info.pbi_ppid {
         0 => None,
-        p => Some(Pid(p)),
+        p => Some(Pid::from(p as usize)),
     }
 }
 
@@ -40,7 +40,7 @@ pub(super) fn get_exe_and_name_backup(
     if !process.name.is_empty() && !exe_needs_update && !force_check {
         return true;
     }
-    let Some(buffer) = ffi::pid_path(process.pid.0) else {
+    let Some(buffer) = ffi::pid_path(process.pid.as_pid_t()) else {
         return false;
     };
     let tmp = OsString::from_vec(buffer);
@@ -61,10 +61,10 @@ pub(super) fn get_process_infos(
     refresh_kind: ProcessRefreshKind,
 ) -> bool {
     // Layout of the `sysctl` KERN_PROCARGS2 buffer.
-    let Some(proc_args) = ffi::process_args(process.pid.0) else {
+    let Some(proc_args) = ffi::process_args(process.pid.as_pid_t()) else {
         sinf_debug!(
             "couldn't get arguments and environment for PID {}",
-            process.pid.0
+            process.pid.as_pid_t()
         );
         return false;
     };

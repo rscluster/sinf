@@ -50,10 +50,16 @@ fn check_uid_gid() {
     #[cfg(feature = "system")]
     {
         // Verify that `get_user_by_id` resolves the IDs reported by processes.
-        if let Ok(s) = System::new_with_specifics(
-            RefreshKind::nothing()
-                .with_processes(ProcessRefreshKind::nothing().with_user(UpdateKind::Always)),
-        ) {
+        let apple_sandbox = cfg!(all(
+            feature = "apple-sandbox",
+            any(target_os = "macos", target_os = "ios")
+        ));
+        if !apple_sandbox
+            && let Ok(s) = System::new_with_specifics(
+                RefreshKind::nothing()
+                    .with_processes(ProcessRefreshKind::nothing().with_user(UpdateKind::Always)),
+            )
+        {
             assert!(
                 s.processes()
                     .values()

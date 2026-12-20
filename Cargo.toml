@@ -28,6 +28,14 @@ hardware = [
     "windows/Win32_System_Registry",
     "windows/Win32_System_SystemInformation",
     "windows/Win32_UI_WindowsAndMessaging",
+    "dep:objc2-core-foundation",
+    "objc2-core-foundation/CFArray",
+    "objc2-core-foundation/CFBase",
+    "objc2-core-foundation/CFDictionary",
+    "objc2-core-foundation/CFNumber",
+    "objc2-core-foundation/CFString",
+    "dep:objc2-io-kit",
+    "objc2-io-kit/ps",
 ]
 component = [
     "dep:windows",

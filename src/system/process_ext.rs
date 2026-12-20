@@ -306,10 +306,17 @@ impl Process {
     ///
     /// Parsed from `Threads` in `/proc/<pid>/status` on Linux and Android.
     /// On Windows it comes from the Toolhelp process snapshot's thread count.
-    /// Other platforms return `None`.
+    /// On macOS it comes from `proc_taskinfo.pti_threadnum`. Other platforms
+    /// return `None`.
     pub fn thread_count(&self) -> Option<u32> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android", windows) => {
+            any(
+                target_os = "linux",
+                target_os = "android",
+                target_os = "macos",
+                target_os = "ios",
+                windows
+            ) => {
                 self.inner.thread_count()
             }
             _ => None,

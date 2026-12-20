@@ -4,7 +4,7 @@ use crate::Pid;
 use crate::sys::ffi::process as ffi;
 
 fn process_tasks(pid: Pid) -> Option<HashSet<Pid>> {
-    let tids = ffi::thread_ids(pid.0)?;
+    let tids = ffi::thread_ids(pid.as_pid_t())?;
     let mut tasks = HashSet::with_capacity(tids.len());
     for tid in tids {
         let tid = usize::try_from(tid).ok()?;

@@ -74,6 +74,10 @@ mod test {
         if std::env::var("APPLE_CI").is_ok()
             || std::env::var("FREEBSD_CI").is_ok()
             || std::env::var("NETBSD_CI").is_ok()
+            || cfg!(all(
+                feature = "apple-sandbox",
+                any(target_os = "macos", target_os = "ios")
+            ))
         {
             return;
         }
@@ -114,10 +118,9 @@ mod test {
         assert_eq!(s.used_swap(), 0);
 
         s.refresh_memory();
-        let apple_sandbox = cfg!(all(
-            feature = "apple-sandbox",
-            any(target_os = "macos", target_os = "ios")
-        ));
+        // On macOS the sandbox feature only restricts process and signal APIs;
+        // memory information remains available through sysctl/mach.
+        let apple_sandbox = cfg!(all(feature = "apple-sandbox", target_os = "ios"));
         if !apple_sandbox {
             assert!(s.total_memory() > 0);
             assert!(s.used_memory() > 0);
@@ -287,7 +290,12 @@ mod test {
     #[test]
     #[allow(clippy::const_is_empty)]
     fn check_nb_supported_signals() {
-        if System::new().is_ok() {
+        let signals_disabled = cfg!(target_os = "ios")
+            || cfg!(all(
+                feature = "apple-sandbox",
+                any(target_os = "macos", target_os = "ios")
+            ));
+        if System::new().is_ok() && !signals_disabled {
             assert!(
                 !SUPPORTED_SIGNALS.is_empty(),
                 "SUPPORTED_SIGNALS shouldn't be empty on supported systems!"
@@ -295,7 +303,7 @@ mod test {
         } else {
             assert!(
                 SUPPORTED_SIGNALS.is_empty(),
-                "SUPPORTED_SIGNALS should be empty on not support systems!"
+                "SUPPORTED_SIGNALS should be empty on unsupported or sandboxed systems!"
             );
         }
     }

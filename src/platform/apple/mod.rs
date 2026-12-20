@@ -6,9 +6,20 @@ mod ffi;
 pub(crate) mod io_platform;
 
 cfg_select! {
-    all(target_os = "macos", any(feature = "disk", feature = "system", feature = "component", feature = "network")) => {
+    all(
+        target_os = "macos",
+        any(
+            feature = "disk",
+            feature = "system",
+            feature = "component",
+            feature = "network"
+        )
+    ) => {
         pub(crate) mod macos;
         pub(crate) use self::macos as inner;
+    }
+    all(target_os = "macos", feature = "hardware") => {
+        pub(crate) mod macos;
     }
     all(target_os = "ios", any(feature = "system", feature = "component")) => {
         pub(crate) mod ios;
@@ -107,6 +118,8 @@ mod system;
 #[cfg(any())]
 mod users;
 
-#[cfg(feature = "hardware")]
+#[cfg(all(feature = "hardware", target_os = "macos"))]
+pub(crate) use self::macos::hardware;
+#[cfg(all(feature = "hardware", not(target_os = "macos")))]
 #[path = "../hardware_stub.rs"]
 pub(crate) mod hardware;
