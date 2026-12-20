@@ -49,8 +49,12 @@ Platform modules are hierarchical and split by responsibility:
   `ffi/{system,process}.rs`.
 - `freebsd/`, `netbsd/`: domain logic in `disk/`, `network`, `process`,
   `system/`, `cpu`; raw sysctl/kvm/ioctl bindings in `ffi/{disk,network,process,system,utils}.rs`.
-- `linux/`: logic in `cpu/`, `disk/`, `gpu/`, `network/`, `process/`,
-  `system/`, `hardware/`; raw bindings in `ffi/{disk,netlink,process,smart,system,wireless}.rs`
+- `linux/`: logic in `cpu/`, `disk/`, `gpu/`, `network/` (`details`, `nl80211`,
+  `state`, `sysfs`, `wireless`, `neighbors`, `tests`), `process/` (`details`,
+  `extra`, `gpu`, `inner`, `network`, `refresh`, `status`, `tests`), `system/`
+  (`cpu_details`, `memory_details`, `virtualization`, `inner`, `info`,
+  `info_methods`, `state`, `tests`), `cgroup/` (`details`, `limits`, `parse`,
+  `types`, `tests`), `hardware/`; raw bindings in `ffi/{disk,netlink,process,smart,system,wireless}.rs`
   and `ffi/gpu/`.
 - `windows/`: logic in `component/`, `cpu/`, `disk/` (`details`, `enumerate`,
   `inner`), `gpu/`, `hardware/`, `network/` (`details`, `table`), `process/`
@@ -95,6 +99,11 @@ Platform modules are hierarchical and split by responsibility:
 | macOS network details and neighbours | `src/platform/apple/macos/network.rs` |
 | macOS parallel process refresh | `src/platform/apple/system/process.rs` |
 | Linux parallel process refresh | `src/platform/linux/process/refresh/mod.rs` |
+| Linux process limits/capabilities/cgroup path | `src/platform/linux/process/details.rs` |
+| Linux cgroup details | `src/platform/linux/cgroup/details.rs` |
+| Linux network neighbours | `src/platform/linux/network/neighbors.rs` |
+| Linux virtualization detection | `src/platform/linux/system/virtualization.rs` |
+| Public cgroup and virtualization types | `src/system/cgroup_info.rs`, `src/system/virtualization.rs` |
 | Windows SMBIOS parsing | `src/platform/windows/ffi/smbios/` |
 | PCI vendor IDs | `src/gpu/vendor/ids/` |
 | Error type | `src/support/error.rs` |

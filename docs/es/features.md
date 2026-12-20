@@ -4,12 +4,12 @@
 
 | Feature | Por defecto | Propósito |
 |---|---|---|
-| `hardware` | sí | Inventario hardware: firmware, PCI, USB, energía, sensores, pantallas y almacenamiento. |
+| `hardware` | sí | Inventario hardware: firmware, ranuras de memoria SMBIOS, PCI/PCIe, USB, suministros de energía, sensores, pantallas y almacenamiento. |
 | `component` | sí | Componentes de hardware y sensores. |
 | `disk` | sí | Discos y uso de disco. |
 | `gpu` | sí | Información de GPU. |
-| `network` | sí | Interfaces de red y tráfico. |
-| `system` | sí | Sistema, CPU, memoria y procesos. |
+| `network` | sí | Interfaces de red, tráfico, detalles de enlace y vecinos. |
+| `system` | sí | Sistema, CPU, memoria, procesos, cgroups y virtualización. |
 | `user` | sí | Usuarios y grupos. |
 | `serde` | no | `Serialize`/`Deserialize` para tipos públicos. |
 | `multithread` | no | Refresco y recolección de detalles en paralelo con `rayon`. |
@@ -63,26 +63,33 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
   vacías las secciones de firmware que el hipervisor omite; macOS deja vacías
   firmware, PCI, USB, pantallas y almacenamiento. iOS, FreeBSD y NetBSD
   devuelven `Error::Unsupported`.
-- **Detalles extendidos de sistema, discos, red y procesos** (zram, NUMA, PSI,
-  topología de CPU, particiones, salud/SMART de disco, rutas, DNS, sockets,
-  wireless, namespaces y etiquetas de seguridad) están implementados en Linux
-  y Android. Los campos SMART nativos normalmente requieren root o acceso
-  equivalente al dispositivo crudo. Windows implementa un subconjunto nativo:
-  caché de memoria, flags/topología/cachés/frecuencia de CPU, identidad de CPU
-  y microcódigo, detección de virtualización, gobernador y frecuencia mínima
-  desde el plan de energía, particiones, salud/SMART, opciones de montaje,
-  contadores de I/O, rutas, DNS, sockets TCP/UDP, wireless (WLAN), vecinos
-  ARP/NDP, carrier/descartes de enlace, prioridad/nice/afinidad/I/O/lista de
+- **Detalles extendidos de sistema, discos, red y procesos** están
+  implementados en Linux y Android. Incluyen zram, NUMA, PSI, identidad y
+  topología de CPU, particiones, salud/SMART de disco, suministros de energía
+  (baterías, UPS, red eléctrica, USB e inalámbricos), sensores hwmon con
+  umbrales, humedad, energía y PWM de solo lectura, detalles de enlace de red y
+  vecinos ARP/NDP, rutas, DNS, sockets, wireless, límites/capabilities/seccomp/
+  OOM/grupos suplementarios/número de hilos/ruta de cgroup de procesos,
+  información detallada de cgroup v2 (v1 best effort), ranuras de memoria
+  SMBIOS, velocidad/ancho de enlace PCIe, nodo NUMA, grupo IOMMU, detección de
+  virtualización y contenedores, namespaces y etiquetas de seguridad. Los campos
+  SMART nativos normalmente requieren root o acceso equivalente al dispositivo
+  crudo. Windows implementa un subconjunto nativo: caché de memoria,
+  flags/topología/cachés/frecuencia de CPU, identidad de CPU y microcódigo,
+  detección de virtualización, gobernador y frecuencia mínima desde el plan de
+  energía, particiones, salud/SMART, opciones de montaje, contadores de I/O,
+  rutas, DNS, sockets TCP/UDP, wireless (WLAN), vecinos ARP/NDP,
+  carrier/descartes de enlace, ranuras de memoria SMBIOS (incluidas vacías),
+  propiedades de enlace PCIe y nodo NUMA, prioridad/nice/afinidad/I/O/lista de
   ficheros abiertos de procesos, nivel de integridad del token, SID de grupos
   del token, número de hilos y estadísticas extendidas TCP, además de detalles
-  de suministro de batería, puntos de disparo térmico ACPI, propiedades de
-  enlace PCIe y nodo NUMA. macOS implementa suministros/baterías, sensores de
-  temperatura, detalles de enlace de red (`carrier`, descartes, multicast,
-  colisiones), vecinos ARP/NDP, `tasks()`/`thread_count()` con IDs de 64 bits,
-  identidad de CPU (`vendor_id`, `model_name` y en Macs Intel familia/modelo/
-  stepping/microcódigo) y detección de hipervisor. Los campos no soportados
-  devuelven valores básicos, colecciones vacías o `None`. iOS, FreeBSD y NetBSD
-  usan el fallback básico.
+  de suministro de batería y puntos de disparo térmico ACPI. macOS implementa
+  suministros/baterías, sensores de temperatura, detalles de enlace de red
+  (`carrier`, descartes, multicast, colisiones), vecinos ARP/NDP,
+  `tasks()`/`thread_count()` con IDs de 64 bits, identidad de CPU (`vendor_id`,
+  `model_name` y en Macs Intel familia/modelo/stepping/microcódigo) y detección
+  de hipervisor. Los campos no soportados devuelven valores básicos, colecciones
+  vacías o `None`. iOS, FreeBSD y NetBSD usan el fallback básico.
 - **El uso de red por proceso** es solo TCP. Linux/Android leen `TCP_INFO`;
   Windows usa estadísticas extendidas TCP, donde la recolección de bytes
   normalmente requiere privilegios de administrador. No incluye tráfico UDP ni

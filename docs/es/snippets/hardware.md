@@ -10,16 +10,32 @@ if let Some(bios) = &hardware.bios {
     println!("BIOS: {:?} {:?}", bios.vendor, bios.version);
 }
 for module in &hardware.memory_devices {
-    println!("RAM: {:?} {:?}", module.locator, module.size_bytes);
+    println!(
+        "RAM: {:?} populated={} {:?}",
+        module.locator, module.is_populated, module.size_bytes
+    );
 }
 for device in &hardware.pci_devices {
-    println!("PCI {} {:04x}:{:04x}", device.address, device.vendor_id, device.device_id);
+    println!(
+        "PCI {} {:04x}:{:04x} link={:?}x{:?}",
+        device.address, device.vendor_id, device.device_id,
+        device.current_link_speed_gtps, device.current_link_width
+    );
 }
 for device in &hardware.usb_devices {
     println!("USB {:04x}:{:04x}", device.vendor_id, device.product_id);
 }
+for supply in &hardware.power_supplies {
+    println!(
+        "POWER {:?} {} online={:?} capacity={:?}",
+        supply.kind, supply.name, supply.online, supply.capacity
+    );
+}
 for sensor in &hardware.sensors {
-    println!("{:?} {} = {}", sensor.kind, sensor.label, sensor.value);
+    println!(
+        "{:?} {} = {} min={:?} max={:?} alarm={:?}",
+        sensor.kind, sensor.label, sensor.value, sensor.min, sensor.max, sensor.alarm
+    );
 }
 # Ok(())
 # }

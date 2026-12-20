@@ -11,7 +11,7 @@ The source of truth is always the code in `src/`.
 
 ```toml
 [dependencies]
-sinf = "0.1.1"
+sinf = "0.1.2"
 ```
 
 The default features are `system`, `disk`, `component`, `gpu`, `network`,
@@ -19,18 +19,18 @@ The default features are `system`, `disk`, `component`, `gpu`, `network`,
 
 ```toml
 [dependencies]
-sinf = { version = "0.1.1", default-features = false, features = ["system", "disk"] }
+sinf = { version = "0.1.2", default-features = false, features = ["system", "disk"] }
 ```
 
 | Feature | Default | Adds |
 |---|---|---|
-| `system` | yes | `System`, CPU, memory, processes, topology, pressure and process details |
+| `system` | yes | `System`, CPU, memory, processes (limits, capabilities, cgroups), topology, pressure, process details and virtualization |
 | `disk` | yes | Disks, mounts, partitions, health, inodes and I/O |
 | `component` | yes | Temperature and component sensors |
 | `gpu` | yes | GPU identity, usage and memory |
-| `network` | yes | Interfaces, addresses, traffic, routes, DNS, sockets and wireless |
+| `network` | yes | Interfaces, addresses, traffic, link details, neighbours, routes, DNS, sockets and wireless |
 | `user` | yes | Local users and groups |
-| `hardware` | yes | Firmware, PCI, USB, batteries, sensors, displays and storage |
+| `hardware` | yes | Firmware, SMBIOS memory slots, PCI/PCIe, USB, power supplies, sensors, displays and storage |
 | `serde` | no | `Serialize`/`Deserialize` for supported types |
 | `multithread` | no | Parallel refresh and detail collection with `rayon` |
 | `apple-sandbox` | no | Avoid Apple-restricted APIs |
@@ -42,7 +42,7 @@ Enable optional features directly:
 
 ```toml
 [dependencies]
-sinf = { version = "0.1.1", features = ["serde", "multithread"] }
+sinf = { version = "0.1.2", features = ["serde", "multithread"] }
 ```
 
 ## Mental model
@@ -235,6 +235,22 @@ Windows fills the basic totals plus `cached` from `PERFORMANCE_INFORMATION`;
 buffers, shared memory, PSI, NUMA, zram and EDAC remain zero or empty. Other
 platforms return the basic totals with zeroed extended fields and empty
 collections.
+
+## Cgroups and virtualization
+
+`System::cgroup_details()` returns `CGroupDetails` for the current process
+(`version`, `path`, `controllers`, `memory`, `cpu`, `pids`, `io` and
+`pressure`). `Process::cgroup()` returns the same structure for a specific
+process. On Linux and Android cgroup v2 is fully supported; cgroup v1 is best
+effort for memory, CPU and pids, and v1 I/O accounting is not parsed. Fields
+that are unavailable or unlimited are `None`; other platforms return `None`.
+
+`System::virtualization()` returns `VirtualizationInfo { hypervisor,
+container }`. Detection is best-effort: Linux/Android uses DMI strings,
+marker files and cgroup paths; Windows uses firmware/registry strings, the
+CPUID hypervisor signature and environment markers; macOS checks
+`sysctl kern.hv_vmm_present`. No external commands, daemons or sockets are
+used. Unsupported platforms return `None` fields.
 
 ## CPU
 
@@ -718,10 +734,14 @@ for battery in &hardware.batteries {
     println!("battery {} status={:?} capacity={:?}% health={:?}",
         battery.name, battery.status, battery.capacity, battery.health);
 }
+for supply in &hardware.power_supplies {
+    println!("power {:?} {} online={:?} present={:?} capacity={:?}",
+        supply.kind, supply.name, supply.online, supply.present, supply.capacity);
+}
 for sensor in &hardware.sensors {
-    println!("sensor {:?} {} {} = {} max={:?} critical={:?}",
+    println!("sensor {:?} {} {} = {} min={:?} max={:?} critical={:?} alarm={:?}",
         sensor.kind, sensor.device, sensor.label, sensor.value,
-        sensor.max, sensor.critical);
+        sensor.min, sensor.max, sensor.critical, sensor.alarm);
 }
 for display in &hardware.displays {
     println!("display {} {:?} {:?} {}x{} mm", display.name, display.manufacturer,
@@ -751,11 +771,13 @@ snapshot and keeps the previous one if the reload fails.
 - `Bios` fields: `vendor`, `version`, `release_date`.
 - `Board` fields: `vendor`, `name`, `version`, `serial`, `asset_tag`.
 - `Chassis` fields: `vendor`, `kind`, `serial`, `asset_tag`.
-- `MemoryDevice` fields: `locator`, `bank`, `size_bytes`, `speed_mts`,
-  `configured_speed_mts`, `memory_type`, `form_factor`, `manufacturer`,
-  `serial`, `part_number`.
+- `MemoryDevice` fields: `locator`, `bank`, `is_populated`, `size_bytes`,
+  `speed_mts`, `configured_speed_mts`, `memory_type`, `form_factor`,
+  `manufacturer`, `serial`, `part_number`.
 - `PciDevice` fields: `address`, `vendor_id`, `device_id`, `class`,
-  `subsystem_vendor_id`, `subsystem_device_id`, `revision`, `driver`.
+  `subsystem_vendor_id`, `subsystem_device_id`, `revision`, `driver`,
+  `current_link_speed_gtps`, `current_link_width`, `max_link_speed_gtps`,
+  `max_link_width`, `numa_node`, `iommu_group`.
 - `UsbDevice` fields: `bus`, `device`, `vendor_id`, `product_id`,
   `manufacturer`, `product`, `serial`, `class`, `speed`, `version`, `driver`.
 - `Battery` fields: `name`, `status`, `capacity`, `energy_now`, `energy_full`,
@@ -813,9 +835,13 @@ With the `serde` feature, live snapshots implement `Serialize`: `System`,
 `Motherboard`, `Product` and the collection wrappers. `Hardware` and value types
 implement both `Serialize` and `Deserialize`, including `MemoryDetails`,
 `CpuDetails`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage`, `Route`,
-`Connection`, `WirelessInfo`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork`,
-`MacAddr`, `IpNetwork`, `PCI`, `DiskKind`, `Signal`, `ProcessStatus`,
-`ThreadKind`, `KillError`, `DiskUsage`, `LoadAvg` and `CGroupLimits`.
+`Connection`, `WirelessInfo`, `LinkDuplex`, `Neighbor`, `NeighborState`,
+`ProcessIo`, `ProcessNamespace`, `ProcessNetwork`, `ProcessLimit`,
+`ProcessLimits`, `ProcessCapabilities`, `CGroupDetails`, `CGroupMemory`,
+`CGroupCpu`, `CGroupPids`, `CGroupIo`, `VirtualizationInfo`, `MacAddr`,
+`IpNetwork`, `PCI`, `DiskKind`, `Signal`, `ProcessStatus`, `ThreadKind`,
+`KillError`, `DiskUsage`, `LoadAvg`, `CGroupLimits`, `PowerSupply`,
+`PowerSupplyKind`, `Sensor`, `SensorKind` and the other hardware inventory types.
 
 `Networks` serializes as an object keyed by interface name. `Pid` is always a
 JSON number; `Uid` and `Gid` are JSON strings. Unavailable values are `null`.
@@ -848,18 +874,24 @@ does not change the public API. CPU and process usage still require at least
 Additional notes:
 
 - Extended memory details (huge pages, PSI, NUMA, zram, EDAC), CPU details
-  (flags, topology, caches, governors, frequencies, temperature, power), disk
-  extras (partitions, health/SMART, inodes, mount options, I/O), network extras
-  (routes, DNS, connections, wireless) and process extras (open file list,
-  priority/nice/affinity, I/O, namespaces, security context, socket inodes,
-  TCP network usage) are Linux and Android implementations. Windows provides a
-  native subset: memory cache, CPU flags/topology/caches/frequency, partitions,
-  SMART health, mount options, disk I/O, routes, DNS, TCP/UDP connections, WLAN,
-  process priority/nice/affinity/I/O and integrity level. macOS provides a
-  native subset: power supplies/batteries, temperature sensors, link carrier/
-  drop/multicast/collision counters, ARP/NDP neighbours, 64-bit tasks and thread
-  count, CPU vendor/model identity (plus family/model/stepping/microcode when
-  exposed) and hypervisor detection. Unsupported fields return basic values,
+  (flags, topology, caches, governors, frequencies, temperature, power, identity
+  and microcode), disk extras (partitions, health/SMART, inodes, mount options,
+  I/O), power supplies/UPS, hwmon sensor thresholds/humidity/energy/read-only
+  PWM, network extras (link details, ARP/NDP neighbours, routes, DNS,
+  connections, wireless), detailed cgroup v2 (v1 best effort), process extras
+  (limits, capabilities, seccomp, no_new_privs, OOM scores, supplementary
+  groups, thread count, open file list, priority/nice/affinity, I/O, namespaces,
+  security context, socket inodes, cgroup path and TCP network usage),
+  SMBIOS/PCIe inventory extras and virtualization/container detection are Linux
+  and Android implementations. Windows provides a native subset: memory cache,
+  CPU flags/topology/caches/frequency/identity/microcode, partitions, SMART
+  health, mount options, disk I/O, routes, DNS, TCP/UDP connections, WLAN,
+  ARP/NDP neighbours, link carrier/drop counters, SMBIOS empty slots, PCIe
+  link/NUMA, process priority/nice/affinity/I/O/integrity/supplementary
+  groups/thread count, power supplies and virtualization detection. macOS
+  provides a native subset: power supplies/batteries, temperature sensors, link
+  carrier/drop/multicast/collision counters, ARP/NDP neighbours, 64-bit tasks
+  and thread count, CPU identity and hypervisor detection. Unsupported fields return basic values,
   empty collections or `None`. iOS, FreeBSD and NetBSD use the basic fallback.
 - Process `network_usage()` is TCP-only. UDP and Unix socket traffic is not
   included, even though `Networks::connections()` lists those sockets. On
@@ -1091,7 +1123,7 @@ applicable and stays `None`.
 
 | Type | Methods |
 |---|---|
-| `System` | `new`, `new_all`, `new_with_specifics`, `refresh_specifics`, `refresh_all`, `refresh_memory`, `refresh_memory_specifics`, `refresh_cpu_usage`, `refresh_cpu_frequency`, `refresh_cpu_list`, `refresh_cpu_all`, `refresh_cpu_specifics`, `refresh_processes`, `refresh_processes_specifics`, `processes`, `process`, `processes_by_name`, `processes_by_exact_name`, `global_cpu_usage`, `cpus`, `total_memory`, `free_memory`, `available_memory`, `used_memory`, `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `memory_details`, `cpu_details`, `uptime`, `boot_time`, `load_average`, `name`, `kernel_version`, `os_version`, `long_os_version`, `distribution_id`, `distribution_id_like`, `kernel_long_version`, `host_name`, `cpu_arch`, `physical_core_count`, `open_files_limit` |
+| `System` | `new`, `new_all`, `new_with_specifics`, `refresh_specifics`, `refresh_all`, `refresh_memory`, `refresh_memory_specifics`, `refresh_cpu_usage`, `refresh_cpu_frequency`, `refresh_cpu_list`, `refresh_cpu_all`, `refresh_cpu_specifics`, `refresh_processes`, `refresh_processes_specifics`, `processes`, `process`, `processes_by_name`, `processes_by_exact_name`, `global_cpu_usage`, `cpus`, `total_memory`, `free_memory`, `available_memory`, `used_memory`, `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `cgroup_details`, `memory_details`, `cpu_details`, `virtualization`, `uptime`, `boot_time`, `load_average`, `name`, `kernel_version`, `os_version`, `long_os_version`, `distribution_id`, `distribution_id_like`, `kernel_long_version`, `host_name`, `cpu_arch`, `physical_core_count`, `open_files_limit` |
 | `Process` | `kill`, `kill_with`, `kill_and_wait`, `kill_with_and_wait`, `wait`, `name`, `cmd`, `exe`, `pid`, `cgroup_limits`, `environ`, `cwd`, `root`, `memory`, `virtual_memory`, `parent`, `status`, `start_time`, `run_time`, `cpu_usage`, `accumulated_cpu_time`, `disk_usage`, `user_id`, `effective_user_id`, `group_id`, `effective_group_id`, `session_id`, `tasks`, `thread_kind`, `exists`, `open_files`, `open_files_limit`, `gpu_usage`, `gpu_memory`, `open_files_list`, `priority`, `nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`, `network_usage`, `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`, `cgroup_path`, `cgroup` |
 | `Cpu` | `name`, `brand`, `vendor_id`, `frequency`, `usage` |
 | `NetworkData` | `received`, `total_received`, `transmitted`, `total_transmitted`, `packets_received`, `total_packets_received`, `packets_transmitted`, `total_packets_transmitted`, `errors_on_received`, `total_errors_on_received`, `errors_on_transmitted`, `total_errors_on_transmitted`, `mac_address`, `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed`, `operational_state`, `duplex`, `carrier`, `carrier_changes`, `rx_dropped`, `tx_dropped`, `rx_multicast`, `tx_multicast`, `collisions`, `rx_fifo_errors`, `tx_fifo_errors`, `wireless` |
@@ -1115,7 +1147,10 @@ applicable and stays `None`.
 | `KillError` | `SignalDoesNotExist`, `FailedToSendSignal` |
 | `Signal` | `Hangup`, `Interrupt`, `Quit`, `Illegal`, `Trap`, `Abort`, `IOT`, `Bus`, `FloatingPointException`, `Kill`, `User1`, `Segv`, `User2`, `Pipe`, `Alarm`, `Term`, `Child`, `Continue`, `Stop`, `TSTP`, `TTIN`, `TTOU`, `Urgent`, `XCPU`, `XFSZ`, `VirtualAlarm`, `Profiling`, `Winch`, `IO`, `Poll`, `Power`, `Sys` |
 | `InterfaceOperationalState` | `Up`, `Down`, `Testing`, `Unknown`, `Dormant`, `NotPresent`, `LowerLayerDown`, `Other` |
-| `SensorKind` | `Temperature`, `Fan`, `Voltage`, `Current`, `Power`, `Other` |
+| `LinkDuplex` | `Full`, `Half` |
+| `NeighborState` | `Incomplete`, `Reachable`, `Stale`, `Delay`, `Probe`, `Failed`, `NoArp`, `Permanent`, `Other(u16)` |
+| `SensorKind` | `Temperature`, `Fan`, `Voltage`, `Current`, `Power`, `Humidity`, `Pwm`, `Energy`, `Other` |
+| `PowerSupplyKind` | `Battery`, `Ups`, `Mains`, `Usb`, `Wireless`, `Unknown`, `Other(String)` |
 | `NetworkBusType` | `Pci`, `Usb`, `Platform`, `Virtual`, `Other` |
 
 ## Public API index
@@ -1126,7 +1161,7 @@ applicable and stays `None`.
 | `sinf::disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage` |
 | `sinf::component` | `Component`, `Components` |
 | `sinf::gpu` | `Gpu`, `Gpus`, `PCI` |
-| `sinf::network` | `Networks`, `NetworkData`, `MacAddr`, `MacAddrFromStrError`, `IpNetwork`, `IpNetworkFromStrError`, `InterfaceOperationalState`, `Route`, `Neighbor`, `NeighborState`, `Connection`, `WirelessInfo` |
+| `sinf::network` | `Networks`, `NetworkData`, `MacAddr`, `MacAddrFromStrError`, `IpNetwork`, `IpNetworkFromStrError`, `InterfaceOperationalState`, `LinkDuplex`, `Route`, `Neighbor`, `NeighborState`, `Connection`, `WirelessInfo` |
 | `sinf::user` | `User`, `Users`, `Group`, `Groups` |
 | `sinf::hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
 | `sinf::common` | `DiskUsage`, `Uid`, `Gid`, and `Sid` on Windows |

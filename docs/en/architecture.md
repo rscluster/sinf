@@ -43,12 +43,12 @@ The public domain modules call into `sys` and stay OS-independent.
 
 Large backends are split by responsibility:
 
-- `linux/process/`: `inner`, `refresh`, parser helpers, GPU fdinfo scan, `status`, `tests`.
-- `linux/system/`: `inner` (refresh logic), `info` (`/proc`, os-release), `tests`.
-- `linux/cgroup/`: `limits`, `parse`, `types`, `tests`.
+- `linux/process/`: `inner`, `refresh`, `details`, `extra`, `network`, parser helpers, GPU fdinfo scan, `status`, `tests`.
+- `linux/system/`: `inner` (refresh logic), `info` (`/proc`, os-release), `cpu_details/{mod,identity,parallel,sensors,topology}`, `memory_details/{mod,edac,numa,pressure,zram}`, `virtualization`, `tests`.
+- `linux/cgroup/`: `details`, `limits`, `parse`, `types`, `tests`.
 - `linux/cpu/`: `cpuinfo` parsing, ARM tables, `tests`.
 - `linux/motherboard/`: `dmi` and `device_tree` readers.
-- `linux/network/`: `data`, `state`, `sysfs`, `tests`.
+- `linux/network/`: `details`, `nl80211`, `state`, `sysfs`, `wireless`, `neighbors`, `tests`.
 - `linux/utils/`: `fs` and `parse` helpers.
 - `gpu/`: `device`, `gpus`, `pci`, and `vendor/` (lookup + ranged `ids/`).
 - `linux/gpu/`: `sysfs` helpers, `nvidia`, `vulkan`.
@@ -72,7 +72,7 @@ Large backends are split by responsibility:
 - `freebsd/utils/`, `netbsd/utils/`: `sysctl`, `strings`, and OS-specific
   `kenv` or `process` helpers.
 - `linux/`: `cpu/{wrapper,values,inner,frequency,topology}`,
-  `system/{cpu,memory,process,state,info_methods}`.
+  `system/{cpu,memory,process,state,info,info_methods}`.
 - `windows/`: `cpu/{mod,topology}`, `disk/{details,enumerate,inner}`,
   `ffi/{disk_details,handles,network_details,power,tcp_stats,wireless}`,
   `ffi/smbios/{table,types}`, `gpu`, `hardware/`, `network/{details,table}`,
@@ -80,7 +80,7 @@ Large backends are split by responsibility:
   `system/{cpu,cpu_details,info,inner,memory,memory_details,process}`,
   `users/{groups}`, and the Windows `parallel` rayon helper.
 - `platform/network_data/`: shared counters and snapshots for every backend.
-- API domains: `disk/{drive,disks,kind}`, `component/{sensor,components}`, `user/{account,group,users,groups}`.
+- API domains: `system/{core,cpu,cpu_info,memory_info,process,process_ext,cgroup_info,virtualization,...}`, `disk/{drive,disks,kind}`, `component/{sensor,components}`, `network/{data,details,state,networks}`, `hardware/{battery,firmware,pci,sensor,...}`, `user/{account,group,users,groups}`.
 - `support/`: `error.rs`, `debug/` (per domain), `macros`, `utils`, `serde`,
   `impl_get_set`.
 - `windows/process/`, `windows/system/`, `apple/system/`, `apple/macos/process/`,

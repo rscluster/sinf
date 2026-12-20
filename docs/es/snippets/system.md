@@ -12,6 +12,14 @@ sys.refresh_all();
 println!("{} {}", System::name()?, System::os_version()?);
 println!("memory: {} / {} bytes", sys.used_memory(), sys.total_memory());
 println!("cpus: {}", sys.cpus().len());
+let virtualization = System::virtualization();
+println!(
+    "virtualization: hypervisor={:?} container={:?}",
+    virtualization.hypervisor, virtualization.container
+);
+if let Some(cgroup) = sys.cgroup_details() {
+    println!("cgroup v{} {} memory={:?}", cgroup.version, cgroup.path, cgroup.memory);
+}
 
 for (pid, process) in sys.processes() {
     println!("[{pid}] {:?}", process.name());

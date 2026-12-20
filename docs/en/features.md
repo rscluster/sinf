@@ -4,12 +4,12 @@
 
 | Feature | Default | Purpose |
 |---|---|---|
-| `hardware` | yes | Hardware inventory: firmware, PCI, USB, power, sensors, displays and storage. |
+| `hardware` | yes | Hardware inventory: firmware, SMBIOS memory slots, PCI/PCIe, USB, power supplies, sensors, displays and storage. |
 | `component` | yes | Hardware components and sensors. |
 | `disk` | yes | Disks and disk usage. |
 | `gpu` | yes | GPU information. |
-| `network` | yes | Network interfaces and traffic. |
-| `system` | yes | System, CPU, memory and processes. |
+| `network` | yes | Network interfaces, traffic, link details and neighbours. |
+| `system` | yes | System, CPU, memory, processes, cgroups and virtualization. |
 | `user` | yes | Users and groups. |
 | `serde` | no | `Serialize`/`Deserialize` for public types. |
 | `multithread` | no | Parallel refresh and extended detail collection with `rayon`. |
@@ -61,24 +61,30 @@ Unsupported targets are rejected at compile time with a clear error.
   firmware sections empty when the hypervisor omits them; macOS leaves
   firmware, PCI, USB, display and storage sections empty. iOS, FreeBSD and
   NetBSD return `Error::Unsupported`.
-- **Extended system, disk, network and process details** (zram, NUMA, PSI,
-  CPU topology, partitions, disk health/SMART, routes, DNS, sockets, wireless,
-  namespaces and security labels) are implemented on Linux and Android. Native
-  SMART fields normally require root or equivalent raw-device access. Windows
-  implements a native subset: memory cache, CPU flags/topology/caches/frequency,
-  CPU identity and microcode, virtualization detection, power-scheme
-  governor/minimum frequency, partitions, disk health/SMART, mount options, I/O
-  counters, routes, DNS, TCP/UDP sockets, wireless (WLAN), ARP/NDP neighbours,
-  link carrier/drop counters, process priority/nice/affinity/I/O/open-file list,
-  token integrity level, token group SIDs, thread count and TCP extended
-  statistics, plus battery-class power supply details, ACPI thermal trip points,
-  PCIe link properties and NUMA node. macOS implements power supplies/batteries,
-  temperature sensors, network link details (`carrier`, drops, multicast,
-  collisions), ARP/NDP neighbours, 64-bit `tasks()`/`thread_count()`, CPU
-  identity (`vendor_id`, `model_name`, and on Intel Macs family/model/stepping/
-  microcode) and hypervisor detection. Unsupported fields return basic values,
-  empty collections or `None`. iOS, FreeBSD and NetBSD return the basic
-  fallback.
+- **Extended system, disk, network and process details** are implemented on
+  Linux and Android. This includes zram, NUMA, PSI, CPU identity/topology,
+  partitions, disk health/SMART, power supplies (batteries, UPS, mains, USB and
+  wireless), hwmon sensors with thresholds, humidity, energy and read-only PWM,
+  network link details and ARP/NDP neighbours, routes, DNS, sockets, wireless,
+  process limits/capabilities/seccomp/OOM scores/supplementary groups/thread
+  count/cgroup path, detailed cgroup v2 information (v1 best effort), SMBIOS
+  memory slots, PCIe link speed/width, NUMA node, IOMMU group, virtualization
+  and container detection, namespaces and security labels. Native SMART fields
+  normally require root or equivalent raw-device access. Windows implements a
+  native subset: memory cache, CPU flags/topology/caches/frequency, CPU identity
+  and microcode, virtualization detection, power-scheme governor/minimum
+  frequency, partitions, disk health/SMART, mount options, I/O counters, routes,
+  DNS, TCP/UDP sockets, wireless (WLAN), ARP/NDP neighbours, link carrier/drop
+  counters, SMBIOS memory slots (including empty slots), PCIe link properties
+  and NUMA node, process priority/nice/affinity/I/O/open-file list, token
+  integrity level, token group SIDs, thread count and TCP extended statistics,
+  plus battery-class power supply details and ACPI thermal trip points. macOS
+  implements power supplies/batteries, temperature sensors, network link details
+  (`carrier`, drops, multicast, collisions), ARP/NDP neighbours, 64-bit
+  `tasks()`/`thread_count()`, CPU identity (`vendor_id`, `model_name`, and on
+  Intel Macs family/model/stepping/microcode) and hypervisor detection.
+  Unsupported fields return basic values, empty collections or `None`. iOS,
+  FreeBSD and NetBSD return the basic fallback.
 - **Process network usage** is TCP-only. Linux/Android read `TCP_INFO`; Windows
   uses TCP extended statistics, where byte collection normally requires
   administrator privileges. UDP and Unix socket traffic are not included.
