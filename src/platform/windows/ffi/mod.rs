@@ -1,3 +1,5 @@
+#[cfg(feature = "hardware")]
+pub(crate) mod battery;
 #[cfg(feature = "component")]
 pub(crate) mod component;
 #[cfg(feature = "system")]
@@ -8,7 +10,7 @@ pub(crate) mod disk;
 pub(crate) mod disk_details;
 #[cfg(feature = "gpu")]
 pub(crate) mod gpu;
-#[cfg(any(feature = "disk", feature = "system"))]
+#[cfg(any(feature = "disk", feature = "system", feature = "hardware"))]
 mod handle;
 #[cfg(feature = "system")]
 pub(crate) mod handles;
@@ -33,7 +35,7 @@ pub(crate) mod user;
 #[cfg(feature = "network")]
 pub(crate) mod wireless;
 
-#[cfg(any(feature = "disk", feature = "system"))]
+#[cfg(any(feature = "disk", feature = "system", feature = "hardware"))]
 pub(crate) use self::handle::HandleWrapper;
 #[cfg(any(feature = "system", feature = "hardware"))]
 pub(crate) use self::smbios::*;

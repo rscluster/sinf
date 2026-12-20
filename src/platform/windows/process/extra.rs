@@ -5,10 +5,12 @@ use windows::Win32::System::Threading::{
     IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, REALTIME_PRIORITY_CLASS,
 };
 
+use crate::platform::windows::Sid;
 use crate::sys::ffi::process::{
     process_affinity, process_integrity_level, process_io_counters, process_priority,
+    process_token_groups,
 };
-use crate::{ProcessIo, ProcessNamespace, ProcessNetwork};
+use crate::{Gid, ProcessIo, ProcessNamespace, ProcessNetwork};
 
 use super::ProcessInner;
 
@@ -74,5 +76,25 @@ impl ProcessInner {
             transmitted_bytes: stats.transmitted_bytes,
             tcp_sockets: stats.tcp_sockets,
         })
+    }
+
+    pub(crate) fn supplementary_groups(&self) -> Option<Vec<Gid>> {
+        let handle = self.get_handle()?;
+        let sids = process_token_groups(handle)?;
+        let groups = sids
+            .into_iter()
+            .filter_map(|sid| Sid::from_bytes(sid).map(Gid))
+            .collect::<Vec<_>>();
+        Some(groups)
+    }
+
+    pub(crate) fn thread_count(&self) -> Option<u32> {
+        if self.thread_count > 0 {
+            Some(self.thread_count)
+        } else {
+            self.tasks()
+                .map(|tasks| tasks.len() as u32)
+                .filter(|count| *count > 0)
+        }
     }
 }

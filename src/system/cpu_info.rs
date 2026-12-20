@@ -107,9 +107,11 @@ impl System {
     /// Returns detailed CPU information.
     ///
     /// Fields that are not exposed by the platform are empty or `None`.
-    /// Windows fills CPUID flags, topology, caches, frequency, the active
-    /// power-scheme name as `governor`, and the ACPI thermal-zone temperature
-    /// when available. Per-CPU temperature and package power stay `None`.
+    /// Windows fills CPUID flags, topology, caches, frequency, vendor/model
+    /// identification, family/model/stepping, the microcode revision from the
+    /// processor registry key, the active power-scheme name as `governor`, and
+    /// the ACPI thermal-zone temperature when available. Per-CPU temperature
+    /// and package power stay `None`.
     pub fn cpu_details(&self) -> CpuDetails {
         cfg_select! {
             any(target_os = "linux", target_os = "android") => {

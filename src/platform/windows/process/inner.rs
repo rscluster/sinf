@@ -53,6 +53,7 @@ impl ProcessInner {
             written_bytes: 0,
             accumulated_cpu_time: 0,
             exists: true,
+            thread_count: 0,
             tasks_cache: Default::default(),
             #[cfg(feature = "gpu")]
             gpu_info: GpuInfo::new(),
@@ -121,6 +122,7 @@ impl ProcessInner {
         nb_threads: u32,
         #[cfg(feature = "gpu")] gpu_query: Option<&mut Option<Query>>,
     ) {
+        self.thread_count = nb_threads;
         // A threadless process never exits: it is destroyed once every handle to it is closed, so holding one would keep it alive.
         if nb_threads == 0 {
             self.handle = None;

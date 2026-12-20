@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use crate::network::refresh_networks_addresses;
 use crate::{Error, NetworkData};
 
-pub(crate) use self::details::{connections, dns_servers, routes};
+pub(crate) use self::details::{connections, dns_servers, neighbors, routes};
 #[cfg(feature = "hardware")]
 pub(crate) use self::table::hardware_interfaces;
 use self::table::refresh_from_table;
