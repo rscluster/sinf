@@ -2,11 +2,11 @@ use std::collections::HashSet;
 
 use crate::hardware::UsbDevice;
 
-use super::device::{DeviceEntry, present_devices};
+use super::device::DeviceEntry;
 
-pub(super) fn load() -> Vec<UsbDevice> {
+pub(super) fn load(devices: &[DeviceEntry]) -> Vec<UsbDevice> {
     let mut seen = HashSet::new();
-    present_devices()
+    devices
         .iter()
         .filter_map(parse_device)
         .filter(|device| {

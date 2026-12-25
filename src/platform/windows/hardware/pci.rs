@@ -1,12 +1,9 @@
 use crate::hardware::PciDevice;
 
-use super::device::{DeviceEntry, present_devices};
+use super::device::DeviceEntry;
 
-pub(super) fn load() -> Vec<PciDevice> {
-    let mut devices = present_devices()
-        .iter()
-        .filter_map(parse_device)
-        .collect::<Vec<_>>();
+pub(super) fn load(devices: &[DeviceEntry]) -> Vec<PciDevice> {
+    let mut devices = devices.iter().filter_map(parse_device).collect::<Vec<_>>();
     devices.sort_by(|left, right| left.address.cmp(&right.address));
     devices
 }

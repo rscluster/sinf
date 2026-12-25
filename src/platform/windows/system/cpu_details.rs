@@ -9,8 +9,14 @@ use crate::{Cpu, CpuCache, CpuCore, CpuDetails, CpuSocket, CpuState};
 const PROCESSOR_KEY: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
 
 pub(crate) fn cpu_details(cpus: &[Cpu]) -> CpuDetails {
-    let frequencies = processor_frequencies(cpus.len());
-    let scheme = active_scheme_info();
+    // Callers that refresh memory only (xfetch) have no CPU list; the
+    // power-scheme and frequency queries only feed `per_cpu` and cost RPC
+    // round-trips, so skip them when there is nothing to fill.
+    let (frequencies, scheme) = if cpus.is_empty() {
+        (Vec::new(), None)
+    } else {
+        (processor_frequencies(cpus.len()), active_scheme_info())
+    };
     let governor = scheme.as_ref().and_then(|scheme| scheme.name.clone());
     let min_percent = scheme
         .as_ref()

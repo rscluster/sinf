@@ -48,11 +48,14 @@ fn storage_devices() -> Vec<crate::hardware::StorageDevice> {
 pub(crate) fn load() -> Result<Hardware, Error> {
     let table = crate::sys::ffi::get_smbios_table();
     let (bios, board, chassis, memory_devices) = smbios::load(table.as_deref());
+    // PCI and USB both need the present-device list. Walk SetupAPI once and
+    // share the result instead of enumerating every device twice.
+    let devices = device::present_devices();
 
     let ((network_devices, pci_devices), (usb_devices, (batteries, power_supplies))) =
         crate::sys::parallel::join(
-            || crate::sys::parallel::join(network_devices, pci::load),
-            || crate::sys::parallel::join(usb::load, battery::load),
+            || crate::sys::parallel::join(network_devices, || pci::load(&devices)),
+            || crate::sys::parallel::join(|| usb::load(&devices), battery::load),
         );
     let ((sensors, displays), storage_devices) = crate::sys::parallel::join(
         || crate::sys::parallel::join(sensors, display::load),

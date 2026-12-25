@@ -9,6 +9,7 @@
 ### Changed
 
 - macOS disk listing now filters browsable volumes with cheap base properties before requesting capacity keys, reuses capacities for volumes sharing a device, and supports the opt-in fast capacity path; all exposed disk fields keep the same values.
+- Windows backend optimizations without API or output changes: hardware inventory enumerates only the PCI and USB bus enumerators once (shared by the PCI and USB loaders) and reads only the properties each loader consumes; network refresh reuses one `GetIfTable2` snapshot, reads IP networks and MAC addresses in a single `GetAdaptersAddresses` pass, and skips the WLAN API when no 802.11 adapter is present; `cpu_details` skips power-scheme and frequency queries when the CPU list is empty.
 
 ## [v0.1.2] - 2026-12-19
 
