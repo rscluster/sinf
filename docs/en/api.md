@@ -197,9 +197,10 @@ for disk in &disks {
 `total_space`, `available_space`, `is_removable`, `is_read_only`, `usage`,
 `refresh` and `refresh_specifics`.
 
-`DiskRefreshKind` selects `kind`, `storage`, `io_usage` and `network`. Network
-mounts are excluded by default; enabling `network` can hang on Linux with hard
-CIFS/NFS mounts.
+`DiskRefreshKind` selects `kind`, `storage`, `io_usage` and `network`, plus
+`fast_storage` (opt-in macOS-only faster `storage` query; ignored elsewhere and
+disabled by `default()`/`everything()`). Network mounts are excluded by default;
+enabling `network` can hang on Linux with hard CIFS/NFS mounts.
 
 On Linux, Android and Windows, `Disk::partitions`, `Disk::health`,
 `Disk::mount_options` and `Disk::io` add partition lists, health and identity

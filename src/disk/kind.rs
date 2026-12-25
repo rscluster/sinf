@@ -38,6 +38,7 @@ impl fmt::Display for DiskKind {
 pub struct DiskRefreshKind {
     kind: bool,
     storage: bool,
+    fast_storage: bool,
     io_usage: bool,
     network: bool,
 }
@@ -48,6 +49,7 @@ impl Default for DiskRefreshKind {
         Self {
             kind: true,
             storage: true,
+            fast_storage: false,
             io_usage: true,
             network: false,
         }
@@ -60,6 +62,7 @@ impl DiskRefreshKind {
         Self {
             kind: false,
             storage: false,
+            fast_storage: false,
             io_usage: false,
             network: false,
         }
@@ -70,6 +73,7 @@ impl DiskRefreshKind {
         Self {
             kind: true,
             storage: true,
+            fast_storage: false,
             io_usage: true,
             network: true,
         }
@@ -79,4 +83,27 @@ impl DiskRefreshKind {
     impl_get_set!(DiskRefreshKind, storage, with_storage, without_storage);
     impl_get_set!(DiskRefreshKind, io_usage, with_io_usage, without_io_usage);
     impl_get_set!(DiskRefreshKind, network, with_network, without_network);
+
+    /// Returns whether the macOS fast storage path is enabled.
+    pub fn fast_storage(&self) -> bool {
+        self.fast_storage
+    }
+
+    /// Enables the macOS fast storage path.
+    ///
+    /// On macOS, `storage` then reads plain available capacity instead of the
+    /// expensive important-usage capacity key. Ignored on other platforms and
+    /// never enabled by `default()` or `everything()`.
+    #[must_use]
+    pub fn with_fast_storage(mut self) -> Self {
+        self.fast_storage = true;
+        self
+    }
+
+    /// Disables the macOS fast storage path.
+    #[must_use]
+    pub fn without_fast_storage(mut self) -> Self {
+        self.fast_storage = false;
+        self
+    }
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `DiskRefreshKind::fast_storage()`, `with_fast_storage()` and `without_fast_storage()`: opt-in macOS fast path for `storage` that uses `kCFURLVolumeAvailableCapacityKey` instead of the expensive important-usage key. Disabled by `default()` and `everything()`; ignored on other platforms.
+
+### Changed
+
+- macOS disk listing now filters browsable volumes with cheap base properties before requesting capacity keys, reuses capacities for volumes sharing a device, and supports the opt-in fast capacity path; all exposed disk fields keep the same values.
+
 ## [v0.1.2] - 2026-12-19
 
 ### Added

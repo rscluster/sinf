@@ -39,3 +39,10 @@ loop {
 ```
 
 El valor cambia según el SO (por ejemplo 200 ms en Linux).
+
+## Almacenamiento de disco rápido en macOS
+
+En macOS, `DiskRefreshKind::nothing().with_storage().with_fast_storage()` omite
+la costosa consulta de capacidad para uso importante y lee capacidad disponible
+simple; consulta el snippet de discos. Por defecto y con `everything()` se
+mantiene la ruta exacta.

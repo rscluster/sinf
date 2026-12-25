@@ -49,15 +49,21 @@ impl DiskInner {
             self.refresh_io(refresh_kind);
 
             if refresh_kind.storage() {
-                match VolumeProperties::fetch_capacities(&self.volume_url) {
+                let props = if cfg!(target_os = "macos") && refresh_kind.fast_storage() {
+                    VolumeProperties::fetch_fast_capacities(&self.volume_url)
+                } else {
+                    VolumeProperties::fetch_capacities(&self.volume_url)
+                };
+                match props {
                     Some(disk_props) => {
-                        match disk_props.total_capacity() {
+                        let capacities = disk_props.capacities();
+                        match capacities.total {
                             Some(total_space) => self.total_space = total_space,
                             None => {
                                 sinf_debug!("Failed to get disk total space");
                             }
                         }
-                        match disk_props.available_capacity() {
+                        match capacities.available {
                             Some(available_space) => self.available_space = available_space,
                             None => {
                                 sinf_debug!("Failed to get disk available space");

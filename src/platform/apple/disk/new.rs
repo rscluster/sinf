@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
 
-use crate::sys::ffi::disk::{DiskStat, VolumeProperties, VolumeUrl};
+use crate::sys::ffi::disk::{DiskStat, VolumeCapacities, VolumeProperties, VolumeUrl};
 use crate::{Disk, DiskKind, DiskRefreshKind};
 
 use super::DiskInner;
@@ -17,13 +17,11 @@ pub(super) fn new_disk(
     c_disk: DiskStat,
     volume_url: VolumeUrl,
     disk_props: &VolumeProperties,
+    capacities: VolumeCapacities,
     refresh_kind: DiskRefreshKind,
 ) -> Option<Disk> {
-    let (total_space, available_space) = if refresh_kind.storage() {
-        (disk_props.total_capacity(), disk_props.available_capacity())
-    } else {
-        (None, None)
-    };
+    let total_space = capacities.total;
+    let available_space = capacities.available;
 
     // Update the existing disk here to avoid another call to get `storage` info.
     if let Some(disk) = disk {
