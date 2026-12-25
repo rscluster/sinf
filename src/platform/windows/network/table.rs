@@ -65,9 +65,10 @@ pub(crate) fn hardware_interfaces() -> Vec<(OsString, windows::core::GUID)> {
 
 pub(super) fn refresh_from_table(
     interfaces: &mut HashMap<OsString, NetworkData>,
+    rows: Option<&[InterfaceRow]>,
     remove_not_listed_interfaces: bool,
 ) {
-    let Some(rows) = interface_rows() else {
+    let Some(rows) = rows else {
         return;
     };
 

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::net::IpAddr;
 use std::os::windows::ffi::OsStringExt;
@@ -50,47 +50,41 @@ impl InterfaceAddressIterator {
     }
 }
 
-impl Iterator for InterfaceAddressIterator {
-    type Item = (OsString, MacAddr);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.adapter.is_null() {
-            return None;
-        }
-        unsafe {
-            let adapter = self.adapter;
-            // Move to the next adapter
-            self.adapter = (*adapter).Next;
-            let interface_name = OsString::from_wide((*adapter).FriendlyName.as_wide());
-            // Take the first six bytes as the MAC address.
-            let [mac @ .., _, _] = (*adapter).PhysicalAddress;
-            Some((interface_name, MacAddr(mac)))
-        }
-    }
+/// One adapter row with everything `refresh_networks_addresses` needs, built
+/// from a single `GetAdaptersAddresses` pass.
+pub(crate) struct InterfaceAddressData {
+    pub(crate) name: OsString,
+    pub(crate) ip_networks: HashSet<IpNetwork>,
+    pub(crate) mac_addr: MacAddr,
 }
 
 impl InterfaceAddressIterator {
-    pub fn generate_ip_networks(&mut self) -> HashMap<OsString, HashSet<IpNetwork>> {
-        let mut results = HashMap::new();
+    /// Single pass over the adapter list: friendly name, unicast IP networks
+    /// and MAC address in one traversal instead of two calls.
+    pub(crate) fn generate_address_data(&mut self) -> Vec<InterfaceAddressData> {
+        let mut results = Vec::new();
         while !self.adapter.is_null() {
             unsafe {
                 let adapter = self.adapter;
                 // Advance to the next adapter.
                 self.adapter = (*adapter).Next;
-                let interface_name = OsString::from_wide((*adapter).FriendlyName.as_wide());
+                let name = OsString::from_wide((*adapter).FriendlyName.as_wide());
                 let ip_networks = get_ip_networks((*adapter).FirstUnicastAddress);
-                results.insert(interface_name, ip_networks);
+                // Take the first six bytes as the MAC address.
+                let [mac @ .., _, _] = (*adapter).PhysicalAddress;
+                results.push(InterfaceAddressData {
+                    name,
+                    ip_networks,
+                    mac_addr: MacAddr(mac),
+                });
             }
         }
         results
     }
 }
 
-pub(crate) fn get_interface_ip_networks() -> HashMap<OsString, HashSet<IpNetwork>> {
-    match get_interface_address() {
-        Ok(mut interface_iter) => interface_iter.generate_ip_networks(),
-        _ => HashMap::new(),
-    }
+pub(crate) fn get_interface_address_data() -> Result<Vec<InterfaceAddressData>, String> {
+    get_interface_address().map(|mut iterator| iterator.generate_address_data())
 }
 
 impl Drop for InterfaceAddressIterator {
@@ -208,6 +202,17 @@ pub(crate) struct InterfaceRow {
     pub(crate) physical_address_length: u32,
     pub(crate) connected: bool,
     pub(crate) oper_status: InterfaceOperationalState,
+    /// `MIB_IF_ROW2::Type`; 71 (`IF_TYPE_IEEE80211`) marks Wi-Fi adapters.
+    pub(crate) if_type: u32,
+}
+
+/// `IF_TYPE_IEEE80211` from the Windows `ipifcons.h` constants.
+const IF_TYPE_IEEE80211: u32 = 71;
+
+impl InterfaceRow {
+    pub(crate) fn is_wireless(&self) -> bool {
+        self.if_type == IF_TYPE_IEEE80211
+    }
 }
 
 fn media_connect_state(
@@ -281,6 +286,7 @@ pub(crate) fn interface_rows() -> Option<Vec<InterfaceRow>> {
                 physical_address_length: row.PhysicalAddressLength,
                 connected: row.MediaConnectState != MediaConnectStateDisconnected,
                 oper_status: operational_state(row.OperStatus),
+                if_type: row.Type,
             });
         }
 
