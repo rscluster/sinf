@@ -49,9 +49,17 @@ pub(crate) struct DeviceEntry {
 struct ClassDevs(HDEVINFO);
 
 impl ClassDevs {
-    fn new() -> Option<Self> {
+    fn new(enumerator: Option<&str>) -> Option<Self> {
+        let wide: Vec<u16> = enumerator
+            .map(|name| name.encode_utf16().chain(std::iter::once(0)).collect())
+            .unwrap_or_default();
+        let enumerator_ptr = if wide.is_empty() {
+            PCWSTR::null()
+        } else {
+            PCWSTR::from_raw(wide.as_ptr())
+        };
         unsafe {
-            SetupDiGetClassDevsW(None, PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_ALLCLASSES)
+            SetupDiGetClassDevsW(None, enumerator_ptr, None, DIGCF_PRESENT | DIGCF_ALLCLASSES)
                 .ok()
                 .map(Self)
         }
@@ -66,12 +74,22 @@ impl Drop for ClassDevs {
     }
 }
 
+/// Only PCI and USB entries are consumed from this list (`pci::load` and
+/// `usb::load`). Enumerating those two bus enumerators yields the same
+/// devices as scanning every present device class and filtering by hardware
+/// id, without paying SetupAPI property reads for all other devices.
 pub(crate) fn present_devices() -> Vec<DeviceEntry> {
-    let Some(dev_info_set) = ClassDevs::new() else {
-        return Vec::new();
-    };
-
     let mut devices = Vec::new();
+    for enumerator in ["PCI", "USB"] {
+        collect_enumerator(enumerator, &mut devices);
+    }
+    devices
+}
+
+fn collect_enumerator(enumerator: &str, devices: &mut Vec<DeviceEntry>) {
+    let Some(dev_info_set) = ClassDevs::new(Some(enumerator)) else {
+        return;
+    };
     let mut index = 0u32;
     let mut dev_info_data = SP_DEVINFO_DATA {
         cbSize: size_of::<SP_DEVINFO_DATA>() as u32,
@@ -90,68 +108,83 @@ pub(crate) fn present_devices() -> Vec<DeviceEntry> {
                         .collect()
                 })
                 .unwrap_or_default();
-        if hardware_ids.is_empty() {
-            continue;
-        }
-
         let is_pci = hardware_ids.iter().any(|id| id.starts_with("PCI\\"));
-        let (
-            current_link_speed_gtps,
-            current_link_width,
-            max_link_speed_gtps,
-            max_link_width,
-            numa_node,
-        ) = if is_pci {
-            (
-                get_u32_device_property(
-                    dev_info_set.0,
-                    &dev_info_data,
-                    &DEVPKEY_PCI_CURRENT_LINK_SPEED,
-                )
-                .and_then(link_speed_gtps),
-                get_u32_device_property(
-                    dev_info_set.0,
-                    &dev_info_data,
-                    &DEVPKEY_PCI_CURRENT_LINK_WIDTH,
-                )
-                .and_then(link_width),
-                get_u32_device_property(
-                    dev_info_set.0,
-                    &dev_info_data,
-                    &DEVPKEY_PCI_MAX_LINK_SPEED,
-                )
-                .and_then(link_speed_gtps),
-                get_u32_device_property(
-                    dev_info_set.0,
-                    &dev_info_data,
-                    &DEVPKEY_PCI_MAX_LINK_WIDTH,
-                )
-                .and_then(link_width),
-                get_u32_device_property(dev_info_set.0, &dev_info_data, &DEVPKEY_Device_Numa_Node)
-                    .and_then(numa_node),
-            )
-        } else {
-            (None, None, None, None, None)
-        };
-
-        devices.push(DeviceEntry {
-            description: get_string_property(dev_info_set.0, &dev_info_data, SPDRP_DEVICEDESC),
-            manufacturer: get_string_property(dev_info_set.0, &dev_info_data, SPDRP_MFG),
-            hardware_ids,
-            driver: get_string_property(dev_info_set.0, &dev_info_data, SPDRP_SERVICE)
-                .or_else(|| get_string_property(dev_info_set.0, &dev_info_data, SPDRP_DRIVER)),
-            class: get_string_property(dev_info_set.0, &dev_info_data, SPDRP_CLASS),
-            bus_number: get_u32_property(dev_info_set.0, &dev_info_data, SPDRP_BUSNUMBER),
-            address: get_u32_property(dev_info_set.0, &dev_info_data, SPDRP_ADDRESS),
-            current_link_speed_gtps,
-            current_link_width,
-            max_link_speed_gtps,
-            max_link_width,
-            numa_node,
-        });
+        let is_usb = hardware_ids.iter().any(|id| id.starts_with("USB\\"));
+        if is_pci || is_usb {
+            devices.push(read_device(dev_info_set.0, &dev_info_data, hardware_ids));
+        }
     }
+}
 
-    devices
+/// Reads the properties each consumer needs: PCI link/NUMA/class data for
+/// PCI devices, descriptive strings for USB devices. Reading only those
+/// properties (instead of all of them for every present device) keeps the
+/// SetupAPI walk cheap.
+fn read_device(
+    h_dev_info: HDEVINFO,
+    dev_info_data: &SP_DEVINFO_DATA,
+    hardware_ids: Vec<String>,
+) -> DeviceEntry {
+    let driver = get_string_property(h_dev_info, dev_info_data, SPDRP_SERVICE)
+        .or_else(|| get_string_property(h_dev_info, dev_info_data, SPDRP_DRIVER));
+    let bus_number = get_u32_property(h_dev_info, dev_info_data, SPDRP_BUSNUMBER);
+    let address = get_u32_property(h_dev_info, dev_info_data, SPDRP_ADDRESS);
+    if hardware_ids.iter().any(|id| id.starts_with("PCI\\")) {
+        DeviceEntry {
+            description: None,
+            manufacturer: None,
+            hardware_ids,
+            driver,
+            class: get_string_property(h_dev_info, dev_info_data, SPDRP_CLASS),
+            bus_number,
+            address,
+            current_link_speed_gtps: get_u32_device_property(
+                h_dev_info,
+                dev_info_data,
+                &DEVPKEY_PCI_CURRENT_LINK_SPEED,
+            )
+            .and_then(link_speed_gtps),
+            current_link_width: get_u32_device_property(
+                h_dev_info,
+                dev_info_data,
+                &DEVPKEY_PCI_CURRENT_LINK_WIDTH,
+            )
+            .and_then(link_width),
+            max_link_speed_gtps: get_u32_device_property(
+                h_dev_info,
+                dev_info_data,
+                &DEVPKEY_PCI_MAX_LINK_SPEED,
+            )
+            .and_then(link_speed_gtps),
+            max_link_width: get_u32_device_property(
+                h_dev_info,
+                dev_info_data,
+                &DEVPKEY_PCI_MAX_LINK_WIDTH,
+            )
+            .and_then(link_width),
+            numa_node: get_u32_device_property(
+                h_dev_info,
+                dev_info_data,
+                &DEVPKEY_Device_Numa_Node,
+            )
+            .and_then(numa_node),
+        }
+    } else {
+        DeviceEntry {
+            description: get_string_property(h_dev_info, dev_info_data, SPDRP_DEVICEDESC),
+            manufacturer: get_string_property(h_dev_info, dev_info_data, SPDRP_MFG),
+            hardware_ids,
+            driver,
+            class: None,
+            bus_number,
+            address,
+            current_link_speed_gtps: None,
+            current_link_width: None,
+            max_link_speed_gtps: None,
+            max_link_width: None,
+            numa_node: None,
+        }
+    }
 }
 
 fn get_string_property(

@@ -11,17 +11,14 @@ use crate::platform::windows::ffi::network as network_helper;
 pub(crate) fn refresh_networks_addresses(interfaces: &mut HashMap<OsString, NetworkData>) {
     #[cfg(windows)]
     {
-        let interface_networks = network_helper::get_interface_ip_networks();
-        for (interface_name, ip_networks) in interface_networks {
-            if let Some(interface) = interfaces.get_mut(&interface_name) {
-                interface.inner.ip_networks = ip_networks.into_iter().collect::<Vec<_>>();
-            }
-        }
-        match network_helper::get_interface_address() {
-            Ok(ifa_iterator) => {
-                for (name, ifa) in ifa_iterator {
-                    if let Some(interface) = interfaces.get_mut(&name) {
-                        interface.inner.mac_addr = ifa;
+        // One GetAdaptersAddresses pass yields both IP networks and MACs.
+        match network_helper::get_interface_address_data() {
+            Ok(interface_data) => {
+                for data in interface_data {
+                    if let Some(interface) = interfaces.get_mut(&data.name) {
+                        interface.inner.ip_networks =
+                            data.ip_networks.into_iter().collect::<Vec<_>>();
+                        interface.inner.mac_addr = data.mac_addr;
                     }
                 }
             }
