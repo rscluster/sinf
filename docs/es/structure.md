@@ -36,7 +36,7 @@ src/
 
 Los módulos de plataforma son jerárquicos y se dividen por responsabilidad:
 
-- `apple/`: lógica en `cpu/`, `disk/{inner,list,new}`, `gpu/`, `process/`,
+- `apple/`: lógica en `cpu/`, `disk/{inner,list,new,tests}`, `gpu/`, `process/`,
   `system/`, `users.rs`; bindings crudos en
   `ffi/{disk,gpu,io_kit,mach,network,objc,power,process,system,users}.rs` y
   `macos/ffi/{cpu,disk,hid,smc,system}.rs`; `sandbox/` para stubs restringidos.

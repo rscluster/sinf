@@ -519,10 +519,19 @@ for partition in disks.partitions() {
 `refresh_specifics(...)` y `partitions()`.
 
 `DiskRefreshKind::default()` activa `kind`, `storage` e `io_usage`, y deja
-`network` desactivado. `everything()` activa los cuatro. Los montajes de red
-(CIFS/NFS/autofs) se excluyen por defecto; activar `network` puede colgar en
-Linux con montajes CIFS/NFS hard. La feature `linux-tmpfs` incluye puntos de
-montaje `tmpfs`.
+`network` y `fast_storage` desactivados. `everything()` activa los cuatro
+primeros, no `fast_storage`. Los montajes de red (CIFS/NFS/autofs) se excluyen
+por defecto; activar `network` puede colgar en Linux con montajes CIFS/NFS hard.
+La feature `linux-tmpfs` incluye puntos de montaje `tmpfs`.
+
+Para una consulta de capacidad más rápida en macOS, activa
+`DiskRefreshKind::nothing().with_storage().with_fast_storage()` (o llama a
+`with_fast_storage()` sobre cualquier refresh kind). Esa ruta usa
+`kCFURLVolumeAvailableCapacityKey` en lugar de la costosa
+`kCFURLVolumeAvailableCapacityForImportantUsageKey`, así que `available_space()`
+es capacidad disponible simple y no capacidad disponible para uso importante.
+El resto de campos y la ruta exacta por defecto no cambian; fuera de macOS el
+flag se ignora.
 
 En Linux, Android y Windows, `partitions()` devuelve entradas `Partition` con
 `name`, `device`, `parent`, `number`, `start_sector`, `size_bytes`, `read_only`,

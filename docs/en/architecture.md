@@ -55,7 +55,7 @@ Large backends are split by responsibility:
 - `linux/hardware/`: `dmi`, `pci`, `usb`, `battery`, `sensor`, `display`, `storage`.
 - `linux/component/`: `helpers` (hwmon parsing), `tests`.
 - `linux/disk/`: `helpers` (device/mount parsing), `stats` (/proc/diskstats), `tests`.
-- `apple/`: `cpu/{brand,frequency,usage}`, `disk/{inner,list,new}`,
+- `apple/`: `cpu/{brand,frequency,usage}`, `disk/{inner,list,new,tests}`,
   `gpu/{info,inner,pci}`, `process/{inner,status}`,
   `system/{cpu,cpu_details,memory,process,info_methods,virtualization}`,
   `ffi/{disk,gpu,io_kit,mach,network,objc,power,process,system,users}`, and

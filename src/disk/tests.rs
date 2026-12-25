@@ -5,6 +5,7 @@ fn check_disk_refresh_kind() {
 
     assert!(r.kind());
     assert!(r.storage());
+    assert!(!r.fast_storage());
     assert!(r.io_usage());
     assert!(!r.network());
 
@@ -12,6 +13,7 @@ fn check_disk_refresh_kind() {
 
     assert!(!r.kind());
     assert!(!r.storage());
+    assert!(!r.fast_storage());
     assert!(!r.io_usage());
     assert!(!r.network());
 
@@ -19,6 +21,12 @@ fn check_disk_refresh_kind() {
 
     assert!(r.kind());
     assert!(r.storage());
+    assert!(!r.fast_storage());
     assert!(r.io_usage());
     assert!(r.network());
+
+    let r = crate::DiskRefreshKind::nothing().with_fast_storage();
+    assert!(r.fast_storage());
+    assert!(!r.storage());
+    assert!(!r.without_fast_storage().fast_storage());
 }

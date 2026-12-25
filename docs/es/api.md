@@ -202,9 +202,11 @@ for disk in &disks {
 `total_space`, `available_space`, `is_removable`, `is_read_only`, `usage`,
 `refresh` y `refresh_specifics`.
 
-`DiskRefreshKind` selecciona `kind`, `storage`, `io_usage` y `network`. Los
-montajes de red se excluyen por defecto; activar `network` puede colgar en
-Linux con montajes CIFS/NFS hard.
+`DiskRefreshKind` selecciona `kind`, `storage`, `io_usage` y `network`, además
+de `fast_storage` (consulta rápida de `storage` opcional solo en macOS; se ignora
+en el resto y está desactivada en `default()`/`everything()`). Los montajes de red
+se excluyen por defecto; activar `network` puede colgar en Linux con montajes
+CIFS/NFS hard.
 
 En Linux, Android y Windows, `Disk::partitions`, `Disk::health`,
 `Disk::mount_options` y `Disk::io` añaden listas de particiones, salud e

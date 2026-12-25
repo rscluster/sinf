@@ -37,7 +37,7 @@ src/
 
 Platform modules are hierarchical and split by responsibility:
 
-- `apple/`: logic in `cpu/`, `disk/{inner,list,new}`, `gpu/`, `process/`,
+- `apple/`: logic in `cpu/`, `disk/{inner,list,new,tests}`, `gpu/`, `process/`,
   `system/`, `users.rs`; raw bindings in
   `ffi/{disk,gpu,io_kit,mach,network,objc,power,process,system,users}.rs` and
   `macos/ffi/{cpu,disk,hid,smc,system}.rs`; `sandbox/` for restricted stubs.
