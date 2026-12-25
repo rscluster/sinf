@@ -70,6 +70,11 @@ const CAPACITY_KEYS: &[VolumeKey] = &[
     VolumeKey::AvailableCapacityForImportantUsage,
     VolumeKey::AvailableCapacity,
 ];
+/// Fast macOS capacity keys; skips the expensive important-usage query.
+const FAST_CAPACITY_KEYS: &[VolumeKey] = &[
+    VolumeKey::TotalCapacity,
+    VolumeKey::AvailableCapacity,
+];
 
 /// Returns the CoreFoundation key for a volume property.
 fn volume_key(key: VolumeKey) -> Option<&'static CFString> {
@@ -89,6 +94,13 @@ fn volume_key(key: VolumeKey) -> Option<&'static CFString> {
             VolumeKey::AvailableCapacity => kCFURLVolumeAvailableCapacityKey,
         }
     }
+}
+
+/// Capacity values extracted from a volume property dictionary.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct VolumeCapacities {
+    pub(crate) total: Option<u64>,
+    pub(crate) available: Option<u64>,
 }
 
 /// Safe view over the property dictionary of a mounted volume.
@@ -111,6 +123,11 @@ impl VolumeProperties {
         Self::fetch(volume, CAPACITY_KEYS)
     }
 
+    /// Fetches total and plain available capacity for the fast path.
+    pub(crate) fn fetch_fast_capacities(volume: &VolumeUrl) -> Option<Self> {
+        Self::fetch(volume, FAST_CAPACITY_KEYS)
+    }
+
     fn fetch(volume: &VolumeUrl, keys: &[VolumeKey]) -> Option<Self> {
         let keys: Vec<&CFString> = keys.iter().filter_map(|&key| volume_key(key)).collect();
         if keys.is_empty() {
@@ -126,6 +143,13 @@ impl VolumeProperties {
 
     pub(crate) fn total_capacity(&self) -> Option<u64> {
         get_int_value(&self.0, volume_key(VolumeKey::TotalCapacity))
+    }
+
+    pub(crate) fn capacities(&self) -> VolumeCapacities {
+        VolumeCapacities {
+            total: self.total_capacity(),
+            available: self.available_capacity(),
+        }
     }
 
     /// Returns the best available free-space estimate.
