@@ -5,6 +5,9 @@
 ### Added
 
 - `DiskRefreshKind::fast_storage()`, `with_fast_storage()` and `without_fast_storage()`: opt-in macOS fast path for `storage` that uses `kCFURLVolumeAvailableCapacityKey` instead of the expensive important-usage key. Disabled by `default()` and `everything()`; ignored on other platforms.
+- `HardwareRefreshKind` and `Hardware::new_with_specifics()`: additive section selection for hardware inventory. Linux loads only the requested sections; Windows, macOS and stub backends keep the full `Hardware::new()` behavior.
+- `Networks::new_with_refreshed_addresses()`: additive address-only network refresh returning interface names, MAC addresses and IP networks. Linux/Android use a single `getifaddrs` pass without sysfs counters or wireless refresh; other platforms fall back to `Networks::new_with_refreshed_list()`.
+- `Gpus::new_with_refreshed_names()`: additive name-only GPU refresh. Linux/Android resolve display-class PCI devices and `pci.ids` names without NVML/Vulkan initialization; other platforms fall back to `Gpus::new_with_refreshed_list()`.
 
 ### Changed
 

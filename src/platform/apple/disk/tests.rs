@@ -62,7 +62,10 @@ fn reference(storage: bool, fast: bool) -> BTreeMap<PathBuf, Entry> {
             || props.is_removable().unwrap_or(false)
             || !props.is_internal().unwrap_or_default();
         let capacities = capacities.unwrap_or_default();
-        let (total_space, available_space) = (capacities.total.unwrap_or(0), capacities.available.unwrap_or(0));
+        let (total_space, available_space) = (
+            capacities.total.unwrap_or(0),
+            capacities.available.unwrap_or(0),
+        );
         let id = std::fs::metadata(&c_disk.mount_point)
             .ok()
             .map(|metadata| metadata.dev());
@@ -122,7 +125,10 @@ fn optimized_list_preserves_all_volume_fields() {
         let actual = actual(storage, fast);
         let reference = reference(storage, fast);
         assert_eq!(actual.len(), reference.len());
-        assert_eq!(actual.keys().collect::<Vec<_>>(), reference.keys().collect::<Vec<_>>());
+        assert_eq!(
+            actual.keys().collect::<Vec<_>>(),
+            reference.keys().collect::<Vec<_>>()
+        );
         for (mount, expected) in &reference {
             let got = &actual[mount];
             assert_eq!(got.name, expected.name);

@@ -1,5 +1,5 @@
 use crate::Error;
-use crate::hardware::{Hardware, Sensor};
+use crate::hardware::{Hardware, HardwareRefreshKind, Sensor};
 
 mod power;
 
@@ -32,6 +32,10 @@ fn temperature_sensors() -> Vec<Sensor> {
 #[cfg(not(feature = "component"))]
 fn temperature_sensors() -> Vec<Sensor> {
     Vec::new()
+}
+
+pub(crate) fn load_specifics(_kind: HardwareRefreshKind) -> Result<Hardware, Error> {
+    load()
 }
 
 pub(crate) fn load() -> Result<Hardware, Error> {

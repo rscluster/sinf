@@ -10,6 +10,8 @@ pub(crate) mod process;
 pub(crate) mod smart;
 #[cfg(feature = "system")]
 mod system;
+#[cfg(feature = "gpu")]
+pub(crate) mod text;
 #[cfg(feature = "network")]
 pub(crate) mod wireless;
 

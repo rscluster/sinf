@@ -13,7 +13,7 @@ mod sensors;
 mod storage;
 
 use crate::Error;
-use crate::hardware::Hardware;
+use crate::hardware::{Hardware, HardwareRefreshKind};
 
 #[cfg(feature = "network")]
 fn network_devices() -> Vec<crate::hardware::NetworkDevice> {
@@ -43,6 +43,10 @@ fn storage_devices() -> Vec<crate::hardware::StorageDevice> {
 #[cfg(not(feature = "disk"))]
 fn storage_devices() -> Vec<crate::hardware::StorageDevice> {
     Vec::new()
+}
+
+pub(crate) fn load_specifics(_kind: HardwareRefreshKind) -> Result<Hardware, Error> {
+    load()
 }
 
 pub(crate) fn load() -> Result<Hardware, Error> {

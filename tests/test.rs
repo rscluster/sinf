@@ -100,6 +100,11 @@ fn network_usage() {
         let _ = data.mac_address();
         let _ = data.ip_networks();
     }
+    if let Ok(addresses) = Networks::new_with_refreshed_addresses() {
+        for (name, data) in &addresses {
+            let _ = (name, data.mac_address(), data.ip_networks());
+        }
+    }
 }
 
 #[cfg(feature = "user")]
@@ -150,4 +155,20 @@ fn gpu_usage() {
         let _ = gpu.usage();
         let _ = gpu.pci();
     }
+    if let Ok(names) = Gpus::new_with_refreshed_names() {
+        for gpu in &names {
+            let _ = (gpu.model(), gpu.vendor(), gpu.pci());
+        }
+    }
+}
+
+#[cfg(feature = "hardware")]
+#[test]
+fn hardware_refresh_kind_usage() {
+    use sinf::hardware::{Hardware, HardwareRefreshKind};
+
+    let kind = HardwareRefreshKind::nothing().with_firmware();
+    assert!(kind.firmware());
+    assert!(!kind.pci_devices());
+    let _ = Hardware::new_with_specifics(kind);
 }

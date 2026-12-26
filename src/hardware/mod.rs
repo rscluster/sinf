@@ -13,6 +13,7 @@ mod display;
 mod firmware;
 mod network;
 mod pci;
+mod refresh;
 mod sensor;
 mod storage;
 mod usb;
@@ -22,6 +23,7 @@ pub use self::display::Display;
 pub use self::firmware::{Bios, Board, Chassis, MemoryDevice};
 pub use self::network::{NetworkBusType, NetworkDevice, UsbNetworkInfo};
 pub use self::pci::PciDevice;
+pub use self::refresh::HardwareRefreshKind;
 pub use self::sensor::{Sensor, SensorKind};
 pub use self::storage::StorageDevice;
 pub use self::usb::UsbDevice;
@@ -62,6 +64,11 @@ impl Hardware {
     /// Creates a hardware inventory snapshot.
     pub fn new() -> Result<Self, Error> {
         crate::sys::hardware::load()
+    }
+
+    /// Creates a hardware inventory snapshot with only the selected sections.
+    pub fn new_with_specifics(kind: HardwareRefreshKind) -> Result<Self, Error> {
+        crate::sys::hardware::load_specifics(kind)
     }
 
     /// Reloads the hardware inventory.

@@ -71,10 +71,7 @@ const CAPACITY_KEYS: &[VolumeKey] = &[
     VolumeKey::AvailableCapacity,
 ];
 /// Fast macOS capacity keys; skips the expensive important-usage query.
-const FAST_CAPACITY_KEYS: &[VolumeKey] = &[
-    VolumeKey::TotalCapacity,
-    VolumeKey::AvailableCapacity,
-];
+const FAST_CAPACITY_KEYS: &[VolumeKey] = &[VolumeKey::TotalCapacity, VolumeKey::AvailableCapacity];
 
 /// Returns the CoreFoundation key for a volume property.
 fn volume_key(key: VolumeKey) -> Option<&'static CFString> {

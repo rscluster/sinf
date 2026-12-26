@@ -48,12 +48,12 @@ Los módulos de plataforma son jerárquicos y se dividen por responsabilidad:
   `ffi/{system,process}.rs`.
 - `freebsd/`, `netbsd/`: lógica en `disk/`, `network`, `process`, `system/`,
   `cpu`; bindings sysctl/kvm/ioctl en `ffi/{disk,network,process,system,utils}.rs`.
-- `linux/`: lógica en `cpu/`, `disk/`, `gpu/`, `network/` (`details`, `nl80211`,
+- `linux/`: lógica en `cpu/`, `disk/`, `gpu/` (`names`, `nvidia`, `sysfs`, `vulkan`), `network/` (`addresses`, `details`, `nl80211`,
   `state`, `sysfs`, `wireless`, `neighbors`, `tests`), `process/` (`details`,
   `extra`, `gpu`, `inner`, `network`, `refresh`, `status`, `tests`), `system/`
   (`cpu_details`, `memory_details`, `virtualization`, `inner`, `info`,
   `info_methods`, `state`, `tests`), `cgroup/` (`details`, `limits`, `parse`,
-  `types`, `tests`), `hardware/`; bindings crudos en `ffi/{disk,netlink,process,smart,system,wireless}.rs`
+  `types`, `tests`), `hardware/`; bindings crudos en `ffi/{disk,netlink,process,smart,system,text,wireless}.rs`
   y `ffi/gpu/`.
 - `windows/`: lógica en `component/`, `cpu/`, `disk/` (`details`, `enumerate`,
   `inner`), `gpu/`, `hardware/`, `network/` (`details`, `table`), `process/`
