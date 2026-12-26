@@ -16,6 +16,18 @@ impl Gpus {
 
     impl_new_with_refreshed_list!(Gpus, false);
 
+    /// Creates a [`Gpus`] with only PCI/vendor model names populated.
+    pub fn new_with_refreshed_names() -> Result<Self, crate::Error> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => {
+                Ok(Self {
+                    inner: GpusInner::new_with_names()?,
+                })
+            }
+            _ => Self::new_with_refreshed_list(),
+        }
+    }
+
     /// Refreshes the GPU list.
     pub fn refresh(&mut self, remove_not_listed_gpus: bool) {
         self.inner.refresh();

@@ -21,4 +21,6 @@ for gpu in &gpus {
 ```
 
 GPU support depends on the platform and on the available drivers. Apple
-M-series GPUs report a synthetic PCI address.
+M-series GPUs report a synthetic PCI address. `Gpus::new_with_refreshed_names()`
+loads vendor/model names from PCI IDs without usage or memory detail; on Linux
+and Android it skips NVML/Vulkan initialization.

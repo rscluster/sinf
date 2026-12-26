@@ -7,7 +7,7 @@ use std::os::unix::ffi::OsStringExt;
 use crate::IpNetwork;
 use crate::platform::unix::ffi::network::InterfaceAddress;
 
-use self::address::ip_mask_to_prefix;
+pub(crate) use self::address::ip_mask_to_prefix;
 
 pub(crate) fn refresh_network_interfaces(interfaces: &mut HashMap<OsString, crate::NetworkData>) {
     let Some(interface_iter) = InterfaceAddress::new() else {

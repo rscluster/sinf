@@ -3,6 +3,7 @@ use std::fs::read_dir;
 
 use crate::{Gpu, PCI};
 
+mod names;
 mod sysfs;
 
 use self::sysfs::*;
@@ -212,3 +213,6 @@ impl GpusInner {
 
 mod nvidia;
 mod vulkan;
+
+#[cfg(test)]
+mod tests;

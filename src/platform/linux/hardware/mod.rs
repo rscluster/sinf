@@ -9,7 +9,7 @@ mod storage;
 mod usb;
 
 use crate::Error;
-use crate::hardware::Hardware;
+use crate::hardware::{Hardware, HardwareRefreshKind};
 
 #[cfg(all(feature = "fuzzing", target_os = "linux"))]
 pub(crate) fn fuzz_dmi(data: &[u8]) -> usize {
@@ -73,4 +73,70 @@ fn sections() -> Hardware {
 
 pub(crate) fn load() -> Result<Hardware, Error> {
     Ok(sections())
+}
+
+pub(crate) fn load_specifics(kind: HardwareRefreshKind) -> Result<Hardware, Error> {
+    if kind == HardwareRefreshKind::everything() {
+        return load();
+    }
+    let (bios, board, chassis) = if kind.firmware() {
+        let ((bios, board), chassis) = pair(|| pair(dmi::bios, dmi::board), dmi::chassis);
+        (bios, board, chassis)
+    } else {
+        (None, None, None)
+    };
+    let memory_devices = if kind.memory_devices() {
+        dmi::memory_devices()
+    } else {
+        Vec::new()
+    };
+    let network_devices = if kind.network_devices() {
+        network::load()
+    } else {
+        Vec::new()
+    };
+    let pci_devices = if kind.pci_devices() {
+        pci::load()
+    } else {
+        Vec::new()
+    };
+    let usb_devices = if kind.usb_devices() {
+        usb::load()
+    } else {
+        Vec::new()
+    };
+    let (batteries, power_supplies) = if kind.power_supplies() {
+        battery::load()
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let sensors = if kind.sensors() {
+        sensor::load()
+    } else {
+        Vec::new()
+    };
+    let displays = if kind.displays() {
+        display::load()
+    } else {
+        Vec::new()
+    };
+    let storage_devices = if kind.storage_devices() {
+        storage::load()
+    } else {
+        Vec::new()
+    };
+    Ok(Hardware {
+        bios,
+        board,
+        chassis,
+        memory_devices,
+        network_devices,
+        pci_devices,
+        usb_devices,
+        batteries,
+        power_supplies,
+        sensors,
+        displays,
+        storage_devices,
+    })
 }
