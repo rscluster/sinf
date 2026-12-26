@@ -8,7 +8,7 @@ reference; this page summarizes the public surface and the common patterns.
 
 | Module | Feature | Main types |
 |---|---|---|
-| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::hardware` | `hardware` | `Hardware`, `HardwareRefreshKind`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
 | `sinf::system` | `system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `CGroupDetails`, `CGroupMemory`, `CGroupCpu`, `CGroupPids`, `CGroupIo`, `ProcessLimit`, `ProcessLimits`, `ProcessCapabilities`, `VirtualizationInfo`, `KillError`, `ThreadKind`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork` |
 | `sinf::disk` | `disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage` |
 | `sinf::component` | `component` | `Component`, `Components` |
@@ -57,9 +57,7 @@ PCI devices (link speed/width, NUMA node and IOMMU group on Linux/Android),
 USB devices, batteries, all power supplies (`PowerSupply`/`PowerSupplyKind`),
 sensors (`Sensor`/`SensorKind` with `min`/`max`/`critical`/`alarm`, humidity,
 energy and read-only PWM where exposed), displays and physical storage devices.
-`Hardware::refresh()` reloads it. Network devices include `bus_type`,
-`is_wireless` and, for USB interfaces, the correlated `UsbNetworkInfo`
-(vendor/product/serial) without adding non-network USB devices to the list.
+`Hardware::refresh()` reloads it. `Hardware::new_with_specifics(HardwareRefreshKind)` loads only the selected sections: start from `HardwareRefreshKind::nothing()` or `everything()` and use `with_firmware`, `with_memory_devices`, `with_network_devices`, `with_pci_devices`, `with_usb_devices`, `with_power_supplies`, `with_sensors`, `with_displays` and `with_storage_devices` (each has a `without_*` counterpart and a getter). Linux and Android run only the selected loaders; Windows, macOS and stub backends delegate to the full `Hardware::new()`. Network devices include `bus_type`, `is_wireless` and, for USB interfaces, the correlated `UsbNetworkInfo` (vendor/product/serial) without adding non-network USB devices to the list.
 
 Hardware inventory is implemented by the Linux backend on Linux and Android
 through sysfs/procfs, by the Windows backend through SMBIOS, SetupAPI and Win32
@@ -177,6 +175,7 @@ shape:
 
 - `new()` creates an empty collection.
 - `new_with_refreshed_list()` creates and refreshes it.
+- `Networks::new_with_refreshed_addresses()` and `Gpus::new_with_refreshed_names()` create address-only and name-only snapshots (see their sections).
 - `refresh(...)` updates it.
 - They implement `Deref` to a slice (or map for `Networks`) and
   `IntoIterator` for `&` and `&mut` where applicable.
@@ -219,7 +218,10 @@ platforms.
 `NetworkData` exposes byte/packet/error counters, `mac_address`,
 `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed` and
 `operational_state`. Delta counters (`received`, `transmitted`, ...) require
-two refreshes; total counters (`total_received`, ...) are accumulated.
+two refreshes; total counters (`total_received`, ...) are accumulated. `Networks::new_with_refreshed_addresses()` returns interface names,
+MAC addresses and IP networks without link counters or wireless details; on
+Linux and Android it uses a single `getifaddrs` pass, and other platforms fall
+back to `new_with_refreshed_list()`.
 
 `MacAddr` and `IpNetwork` parse from strings and implement `Display`.
 `InterfaceOperationalState` mirrors the RFC 2863 interface states; `LinkDuplex`
@@ -259,7 +261,11 @@ returns `Some(SID)` when the primary group can be resolved.
 sensor.
 
 `Gpu` exposes `pci`, `vendor`, `model`, `usage`, `total_memory` and
-`used_memory`. GPU support depends on the platform and drivers; Apple M-series
+`used_memory`. `Gpus::new_with_refreshed_names()` fills only vendor and model
+names (usage and memory stay `None`); on Linux and Android it resolves
+display-class PCI devices and `pci.ids` names without NVML/Vulkan
+initialization, while other platforms fall back to `new_with_refreshed_list()`.
+GPU support depends on the platform and drivers; Apple M-series
 GPUs use a synthetic PCI address. Vendor names come from the embedded
 [PCI vendor ID table](reference/pci-vendor-ids.md).
 

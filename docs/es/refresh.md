@@ -46,3 +46,12 @@ En macOS, `DiskRefreshKind::nothing().with_storage().with_fast_storage()` omite
 la costosa consulta de capacidad para uso importante y lee capacidad disponible
 simple; consulta el snippet de discos. Por defecto y con `everything()` se
 mantiene la ruta exacta.
+
+## Instantáneas selectivas
+
+`Hardware::new_with_specifics(HardwareRefreshKind)` carga solo las secciones de
+inventario seleccionadas. `Networks::new_with_refreshed_addresses()` devuelve
+nombres de interfaz, MACs y redes IP sin contadores ni detalles wireless, y
+`Gpus::new_with_refreshed_names()` devuelve nombres de vendor/modelo sin uso ni
+memoria. Linux y Android usan las rutas optimizadas; otros backends caen a los
+constructores completos.

@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [v0.1.3] - 2026-12-26
 
 ### Added
 
@@ -229,6 +229,7 @@ All notable changes to this project will be documented in this file.
   README and English/Spanish usage, API and features guides, and noted the
   `apple-sandbox` behavior on macOS.
 
+[v0.1.3]: https://github.com/rscluster/sinf/compare/v0.1.2...v0.1.3
 [v0.1.2]: https://github.com/rscluster/sinf/compare/v0.1.1...v0.1.2
 [v0.1.1]: https://github.com/rscluster/sinf/compare/v0.1.0...v0.1.1
 

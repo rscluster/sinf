@@ -45,3 +45,12 @@ The value differs per OS (for example 200 ms on Linux).
 On macOS, `DiskRefreshKind::nothing().with_storage().with_fast_storage()` skips
 the expensive important-usage capacity query and reads plain available capacity;
 see the disk snippet for details. The default and `everything()` stay exact.
+
+## Selective snapshots
+
+`Hardware::new_with_specifics(HardwareRefreshKind)` loads only the selected
+inventory sections. `Networks::new_with_refreshed_addresses()` returns interface
+names, MAC addresses and IP networks without counters or wireless details, and
+`Gpus::new_with_refreshed_names()` returns vendor/model names without usage or
+memory. Linux and Android use the optimized paths; other backends fall back to
+the full constructors.

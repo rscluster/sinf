@@ -29,3 +29,7 @@ sys.refresh_processes_specifics(
 `UpdateKind::OnlyIfNotSet` evita búsquedas costosas cuando el valor ya se
 conoce; `UpdateKind::Always` fuerza el refresco. `Disks`, `Networks`, `Users`,
 `Groups`, `Components` y `Gpus` usan `refresh` directamente.
+`Hardware::new_with_specifics(HardwareRefreshKind)` selecciona secciones de
+inventario; `Networks::new_with_refreshed_addresses()` y
+`Gpus::new_with_refreshed_names()` crean instantáneas solo de direcciones y solo
+de nombres.
