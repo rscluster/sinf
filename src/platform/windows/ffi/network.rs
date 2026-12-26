@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::net::IpAddr;
 use std::os::windows::ffi::OsStringExt;
@@ -6,9 +6,9 @@ use std::ptr::{NonNull, null_mut};
 
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
 use windows::Win32::NetworkManagement::IpHelper::{
-    FreeMibTable, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
-    GetAdaptersAddresses, GetIfTable2, IP_ADAPTER_ADDRESSES_LH, IP_ADAPTER_UNICAST_ADDRESS_LH,
-    MIB_IF_ROW2, MIB_IF_TABLE2,
+    FreeMibTable, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses,
+    GetIfTable2, GetUnicastIpAddressTable, IP_ADAPTER_ADDRESSES_LH, MIB_IF_ROW2, MIB_IF_TABLE2,
+    MIB_UNICASTIPADDRESS_TABLE,
 };
 use windows::Win32::NetworkManagement::Ndis::{
     IF_OPER_STATUS, IfOperStatusDormant, IfOperStatusDown, IfOperStatusLowerLayerDown,
@@ -50,55 +50,12 @@ impl InterfaceAddressIterator {
     }
 }
 
-/// One adapter row with everything `refresh_networks_addresses` needs, built
-/// from a single `GetAdaptersAddresses` pass.
-pub(crate) struct InterfaceAddressData {
-    pub(crate) name: OsString,
-    pub(crate) ip_networks: HashSet<IpNetwork>,
-    pub(crate) mac_addr: MacAddr,
-}
-
-impl InterfaceAddressIterator {
-    /// Single pass over the adapter list: friendly name, unicast IP networks
-    /// and MAC address in one traversal instead of two calls.
-    pub(crate) fn generate_address_data(&mut self) -> Vec<InterfaceAddressData> {
-        let mut results = Vec::new();
-        while !self.adapter.is_null() {
-            unsafe {
-                let adapter = self.adapter;
-                // Advance to the next adapter.
-                self.adapter = (*adapter).Next;
-                let name = OsString::from_wide((*adapter).FriendlyName.as_wide());
-                let ip_networks = get_ip_networks((*adapter).FirstUnicastAddress);
-                // Take the first six bytes as the MAC address.
-                let [mac @ .., _, _] = (*adapter).PhysicalAddress;
-                results.push(InterfaceAddressData {
-                    name,
-                    ip_networks,
-                    mac_addr: MacAddr(mac),
-                });
-            }
-        }
-        results
-    }
-}
-
-pub(crate) fn get_interface_address_data() -> Result<Vec<InterfaceAddressData>, String> {
-    get_interface_address().map(|mut iterator| iterator.generate_address_data())
-}
-
 impl Drop for InterfaceAddressIterator {
     fn drop(&mut self) {
         unsafe {
             libc::free(self.buf as _);
         }
     }
-}
-
-pub(crate) fn get_interface_address() -> Result<InterfaceAddressIterator, String> {
-    get_interface_address_with_flags(
-        GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_DNS_SERVER,
-    )
 }
 
 fn get_interface_address_with_flags(
@@ -166,26 +123,43 @@ fn get_ip_address_from_socket_address_ptr(address: &SOCKET_ADDRESS) -> Option<Ip
     get_ip_address_from_socket_address(socket_address)
 }
 
-fn get_ip_networks(mut prefixes_ptr: *mut IP_ADAPTER_UNICAST_ADDRESS_LH) -> HashSet<IpNetwork> {
-    let mut ip_networks = HashSet::new();
-    while !prefixes_ptr.is_null() {
-        let prefix = unsafe { prefixes_ptr.read_unaligned() };
-        if let Some(socket_address) = NonNull::new(prefix.Address.lpSockaddr)
-            && let Some(ipaddr) = get_ip_address_from_socket_address(socket_address)
-        {
-            ip_networks.insert(IpNetwork {
-                addr: ipaddr,
-                prefix: prefix.OnLinkPrefixLength,
-            });
+/// Unicast IPv4/IPv6 networks grouped by interface index. Uses
+/// `GetUnicastIpAddressTable` instead of `GetAdaptersAddresses`: on a fresh
+/// process the former takes about a millisecond while the latter pays a
+/// ~15 ms one-time initialization cost.
+pub(crate) fn get_unicast_networks() -> HashMap<u32, HashSet<IpNetwork>> {
+    let mut networks: HashMap<u32, HashSet<IpNetwork>> = HashMap::new();
+    let mut table: *mut MIB_UNICASTIPADDRESS_TABLE = null_mut();
+    unsafe {
+        if GetUnicastIpAddressTable(AF_UNSPEC, &mut table).is_err() || table.is_null() {
+            return networks;
         }
-        prefixes_ptr = prefix.Next;
+        let rows = (*table).Table.as_ptr();
+        for index in 0..(*table).NumEntries {
+            let row = &*rows.add(index as usize);
+            let address_ptr = &row.Address as *const _ as *const SOCKADDR as *mut SOCKADDR;
+            if let Some(socket_address) = NonNull::new(address_ptr)
+                && let Some(addr) = get_ip_address_from_socket_address(socket_address)
+            {
+                networks
+                    .entry(row.InterfaceIndex)
+                    .or_default()
+                    .insert(IpNetwork {
+                        addr,
+                        prefix: row.OnLinkPrefixLength,
+                    });
+            }
+        }
+        FreeMibTable(table as _);
     }
-    ip_networks
+    networks
 }
 
 pub(crate) struct InterfaceRow {
     pub(crate) id: Vec<u16>,
     pub(crate) guid: windows::core::GUID,
+    pub(crate) interface_index: u32,
+    pub(crate) mac_addr: MacAddr,
     pub(crate) name: OsString,
     pub(crate) in_octets: u64,
     pub(crate) out_octets: u64,
@@ -267,9 +241,14 @@ pub(crate) fn interface_rows() -> Option<Vec<InterfaceRow>> {
         let entries = (*table).Table.as_ptr();
         for index in 0..(*table).NumEntries {
             let row = &*entries.offset(index as _);
+            let mut mac = [0u8; 6];
+            let mac_len = (row.PhysicalAddressLength as usize).min(mac.len());
+            mac[..mac_len].copy_from_slice(&row.PhysicalAddress[..mac_len]);
             rows.push(InterfaceRow {
                 id: interface_id(row),
                 guid: row.InterfaceGuid,
+                interface_index: row.InterfaceIndex,
+                mac_addr: MacAddr(mac),
                 name: interface_name(row),
                 in_octets: row.InOctets,
                 out_octets: row.OutOctets,
