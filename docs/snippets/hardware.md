@@ -49,3 +49,11 @@ for sensor in &hardware.sensors {
 
 `Hardware::new()` loads a snapshot. `hardware.refresh()` reloads it. Some
 fields are empty when the platform, permissions or drivers do not expose them.
+
+`Hardware::new_with_specifics(HardwareRefreshKind)` loads only the selected
+sections; build the kind from `HardwareRefreshKind::nothing()` or `everything()`
+with `with_firmware()`, `with_memory_devices()`, `with_network_devices()`,
+`with_pci_devices()`, `with_usb_devices()`, `with_power_supplies()`,
+`with_sensors()`, `with_displays()` and `with_storage_devices()`. Linux and
+Android run only those loaders; other platforms keep the full `Hardware::new()`
+behavior.
