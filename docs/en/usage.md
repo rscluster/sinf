@@ -11,7 +11,7 @@ The source of truth is always the code in `src/`.
 
 ```toml
 [dependencies]
-sinf = "0.1.2"
+sinf = "0.1.3"
 ```
 
 The default features are `system`, `disk`, `component`, `gpu`, `network`,
@@ -19,7 +19,7 @@ The default features are `system`, `disk`, `component`, `gpu`, `network`,
 
 ```toml
 [dependencies]
-sinf = { version = "0.1.2", default-features = false, features = ["system", "disk"] }
+sinf = { version = "0.1.3", default-features = false, features = ["system", "disk"] }
 ```
 
 | Feature | Default | Adds |
@@ -42,7 +42,7 @@ Enable optional features directly:
 
 ```toml
 [dependencies]
-sinf = { version = "0.1.2", features = ["serde", "multithread"] }
+sinf = { version = "0.1.3", features = ["serde", "multithread"] }
 ```
 
 ## Mental model
@@ -52,7 +52,7 @@ sinf = { version = "0.1.2", features = ["serde", "multithread"] }
 - `System` owns refreshable CPU, memory and process state.
 - `Disks`, `Components`, `Gpus`, `Networks`, `Users` and `Groups` are
   collections with their own constructors and `refresh` methods.
-- `Hardware` is a one-shot inventory snapshot with `Hardware::refresh`.
+- `Hardware` is a one-shot inventory snapshot with `Hardware::new_with_specifics(HardwareRefreshKind)` for selective sections and `Hardware::refresh` for reloads.
 - `Motherboard` and `Product` expose static hardware/product identity.
 
 Fallible constructors return `Result<T, sinf::Error>`:
@@ -593,7 +593,10 @@ implements `Deref<Target = HashMap<OsString, NetworkData>>` plus `IntoIterator`
 for `&Networks`. `NetworkData` exposes byte/packet/error counters, `mac_address`,
 `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed` and
 `operational_state`. Delta counters (`received`, `transmitted`, ...) need two
-refreshes; total counters (`total_received`, ...) are accumulated.
+refreshes; total counters (`total_received`, ...) are accumulated. `Networks::new_with_refreshed_addresses()` returns interface names,
+MAC addresses and IP networks without link counters or wireless details; on
+Linux and Android it uses a single `getifaddrs` pass, while other platforms
+fall back to `new_with_refreshed_list()`.
 
 `MacAddr` wraps `[u8; 6]`, exposes `UNSPECIFIED` and `is_unspecified()`, parses
 from strings and implements `Display`. `IpNetwork` exposes `addr` and `prefix`,
@@ -703,8 +706,12 @@ for gpu in &gpus {
 `used_memory()`; GPUs compare and order by PCI address. `PCI` exposes `domain`,
 `bus`, `device` and `function`, implements `Display` and `FromStr`, and accepts
 the synthetic M-series address. `Gpus` supports `new()`,
-`new_with_refreshed_list()`, `refresh(remove_not_listed_gpus)` and slice-like
-access.
+`new_with_refreshed_list()`, `new_with_refreshed_names()`,
+`refresh(remove_not_listed_gpus)` and slice-like access.
+`new_with_refreshed_names()` fills only vendor/model names (usage and memory
+stay `None`); on Linux and Android it resolves display-class PCI devices and
+`pci.ids` names without NVML/Vulkan initialization, and other platforms fall
+back to `new_with_refreshed_list()`.
 
 GPU support depends on the platform and drivers. Apple M-series GPUs use a
 synthetic PCI address. Vendor names come from the embedded
@@ -776,6 +783,13 @@ hardware.refresh();
 `network_devices`, `pci_devices`, `usb_devices`, `batteries`, `power_supplies`,
 `sensors`, `displays` and `storage_devices`. `Hardware::refresh()` reloads the
 snapshot and keeps the previous one if the reload fails.
+`Hardware::new_with_specifics(HardwareRefreshKind)` loads only the selected
+sections. Build the kind from `HardwareRefreshKind::nothing()` or `everything()`
+with `with_firmware()`, `with_memory_devices()`, `with_network_devices()`,
+`with_pci_devices()`, `with_usb_devices()`, `with_power_supplies()`,
+`with_sensors()`, `with_displays()` and `with_storage_devices()` (each has a
+`without_*` counterpart and a getter). Linux and Android run only those loaders;
+Windows, macOS and stub backends delegate to the full `Hardware::new()`.
 
 - `Bios` fields: `vendor`, `version`, `release_date`.
 - `Board` fields: `vendor`, `name`, `version`, `serial`, `asset_tag`.
@@ -1138,12 +1152,12 @@ applicable and stays `None`.
 | `NetworkData` | `received`, `total_received`, `transmitted`, `total_transmitted`, `packets_received`, `total_packets_received`, `packets_transmitted`, `total_packets_transmitted`, `errors_on_received`, `total_errors_on_received`, `errors_on_transmitted`, `total_errors_on_transmitted`, `mac_address`, `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed`, `operational_state`, `duplex`, `carrier`, `carrier_changes`, `rx_dropped`, `tx_dropped`, `rx_multicast`, `tx_multicast`, `collisions`, `rx_fifo_errors`, `tx_fifo_errors`, `wireless` |
 | `Disk` | `kind`, `id`, `name`, `file_system`, `mount_point`, `total_space`, `available_space`, `is_removable`, `is_read_only`, `usage`, `refresh`, `refresh_specifics`, `partitions`, `health`, `inodes`, `mount_options`, `io` |
 | `Disks` | `new`, `new_with_refreshed_list`, `new_with_refreshed_list_specifics`, `refresh`, `refresh_specifics`, `partitions` |
-| `Networks` | `new`, `new_with_refreshed_list`, `refresh`, `routes`, `dns_servers`, `neighbors`, `connections` |
+| `Networks` | `new`, `new_with_refreshed_list`, `new_with_refreshed_addresses`, `refresh`, `routes`, `dns_servers`, `neighbors`, `connections` |
 | `Component` / `Components` | `temperature`, `max`, `critical`, `label`, `id`, `refresh`; `Components::{new, new_with_refreshed_list, refresh}` |
-| `Gpu` / `Gpus` | `pci`, `vendor`, `model`, `usage`, `total_memory`, `used_memory`; `Gpus::{new, new_with_refreshed_list, refresh}` |
+| `Gpu` / `Gpus` | `pci`, `vendor`, `model`, `usage`, `total_memory`, `used_memory`; `Gpus::{new, new_with_refreshed_list, new_with_refreshed_names, refresh}` |
 | `User` / `Users` | `id`, `group_id`, `name`, `groups`; `Users::{new, new_with_refreshed_list, refresh, get_user_by_id}` |
 | `Group` / `Groups` | `id`, `name`; `Groups::{new, new_with_refreshed_list, refresh}` |
-| `Hardware` | `new`, `refresh` |
+| `Hardware` | `new`, `new_with_specifics`, `refresh` |
 
 ## Enum variants
 
@@ -1172,7 +1186,7 @@ applicable and stays `None`.
 | `sinf::gpu` | `Gpu`, `Gpus`, `PCI` |
 | `sinf::network` | `Networks`, `NetworkData`, `MacAddr`, `MacAddrFromStrError`, `IpNetwork`, `IpNetworkFromStrError`, `InterfaceOperationalState`, `LinkDuplex`, `Route`, `Neighbor`, `NeighborState`, `Connection`, `WirelessInfo` |
 | `sinf::user` | `User`, `Users`, `Group`, `Groups` |
-| `sinf::hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::hardware` | `Hardware`, `HardwareRefreshKind`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
 | `sinf::common` | `DiskUsage`, `Uid`, `Gid`, and `Sid` on Windows |
 | `sinf::prelude` | Convenience re-exports of common types |
 | `sinf::Error` | `Unsupported`, `Io`, `Other` |

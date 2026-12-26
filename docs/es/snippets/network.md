@@ -34,3 +34,6 @@ for neighbor in networks.neighbors() {
 
 `received()` y `transmitted()` devuelven el delta desde el refresco anterior;
 `total_received()` y `total_transmitted()` devuelven contadores acumulados.
+`Networks::new_with_refreshed_addresses()` carga solo nombres de interfaz, MACs
+y redes IP, sin contadores de enlace ni detalles wireless; en Linux y Android
+evita el refresco completo de sysfs/wireless.

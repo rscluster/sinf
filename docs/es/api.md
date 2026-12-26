@@ -9,7 +9,7 @@ comunes.
 
 | Módulo | Feature | Tipos principales |
 |---|---|---|
-| `sinf::hardware` | `hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::hardware` | `hardware` | `Hardware`, `HardwareRefreshKind`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
 | `sinf::system` | `system` | `System`, `Process`, `Cpu`, `CpuCache`, `CpuCore`, `CpuDetails`, `CpuSocket`, `CpuState`, `HugePages`, `MemoryDetails`, `MemoryModule`, `MemoryPressure`, `NumaNode`, `Pressure`, `ZramDevice`, `Motherboard`, `Product`, `Pid`, `RefreshKind`, `CpuRefreshKind`, `MemoryRefreshKind`, `ProcessRefreshKind`, `ProcessesToUpdate`, `UpdateKind`, `ProcessStatus`, `Signal`, `LoadAvg`, `CGroupLimits`, `CGroupDetails`, `CGroupMemory`, `CGroupCpu`, `CGroupPids`, `CGroupIo`, `ProcessLimit`, `ProcessLimits`, `ProcessCapabilities`, `VirtualizationInfo`, `KillError`, `ThreadKind`, `ProcessIo`, `ProcessNamespace`, `ProcessNetwork` |
 | `sinf::disk` | `disk` | `Disk`, `Disks`, `DiskKind`, `DiskRefreshKind`, `Partition`, `DiskHealth`, `DiskIo`, `InodeUsage` |
 | `sinf::component` | `component` | `Component`, `Components` |
@@ -59,7 +59,14 @@ nodo NUMA y grupo IOMMU en Linux/Android), dispositivos USB, baterías, todos lo
 suministros de energía (`PowerSupply`/`PowerSupplyKind`), sensores
 (`Sensor`/`SensorKind` con `min`/`max`/`critical`/`alarm`, humedad, energía y
 PWM de solo lectura cuando se expone), pantallas y dispositivos de
-almacenamiento. `Hardware::refresh()` lo recarga. Los dispositivos de red
+almacenamiento. `Hardware::refresh()` lo recarga.
+`Hardware::new_with_specifics(HardwareRefreshKind)` carga solo las secciones
+seleccionadas: parte de `HardwareRefreshKind::nothing()` o `everything()` y usa
+`with_firmware`, `with_memory_devices`, `with_network_devices`,
+`with_pci_devices`, `with_usb_devices`, `with_power_supplies`, `with_sensors`,
+`with_displays` y `with_storage_devices` (cada uno con su `without_*` y getter).
+Linux y Android ejecutan solo los loaders seleccionados; Windows, macOS y los
+backends stub delegan en el `Hardware::new()` completo. Los dispositivos de red
 incluyen `bus_type`, `is_wireless` y, para interfaces USB, el `UsbNetworkInfo`
 correlacionado (vendor/product/serial) sin añadir a la lista dispositivos USB
 que no sean de red.
@@ -182,6 +189,7 @@ patrón:
 
 - `new()` crea una colección vacía.
 - `new_with_refreshed_list()` la crea y refresca.
+- `Networks::new_with_refreshed_addresses()` y `Gpus::new_with_refreshed_names()` crean instantáneas solo de direcciones y solo de nombres (véase cada sección).
 - `refresh(...)` la actualiza.
 - Implementan `Deref` a slice (o mapa para `Networks`) e `IntoIterator` para
   `&` y `&mut` cuando aplica.
@@ -225,7 +233,10 @@ devuelven valores vacíos o `None`.
 `NetworkData` expone contadores de bytes/paquetes/errores, `mac_address`,
 `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed` y
 `operational_state`. Los contadores delta (`received`, `transmitted`, ...)
-requieren dos refrescos; los totales (`total_received`, ...) son acumulados.
+requieren dos refrescos; los totales (`total_received`, ...) son acumulados. `Networks::new_with_refreshed_addresses()` devuelve nombres de interfaz,
+MACs y redes IP sin contadores de enlace ni detalles wireless; en Linux y
+Android usa una sola pasada `getifaddrs` y el resto de plataformas cae a
+`new_with_refreshed_list()`.
 
 `MacAddr` e `IpNetwork` implementan `FromStr` y `Display`.
 `InterfaceOperationalState` refleja los estados de interfaz de RFC 2863;
@@ -266,7 +277,11 @@ devuelve `Some(SID)` cuando se puede resolver el grupo primario.
 exponen el sensor.
 
 `Gpu` expone `pci`, `vendor`, `model`, `usage`, `total_memory` y
-`used_memory`. El soporte depende de la plataforma y los drivers; las GPUs
+`used_memory`. `Gpus::new_with_refreshed_names()` rellena solo los nombres de
+vendor y modelo (uso y memoria quedan en `None`); en Linux y Android resuelve
+dispositivos PCI de clase display y nombres de `pci.ids` sin inicializar
+NVML/Vulkan, mientras otras plataformas caen a `new_with_refreshed_list()`.
+El soporte depende de la plataforma y los drivers; las GPUs
 Apple M-series usan una dirección PCI sintética. Los nombres de vendor salen de
 la [tabla de IDs PCI](reference/pci-vendor-ids.md).
 

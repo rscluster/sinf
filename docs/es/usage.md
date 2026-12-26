@@ -12,7 +12,7 @@ La fuente de verdad es siempre el código en `src/`.
 
 ```toml
 [dependencies]
-sinf = "0.1.2"
+sinf = "0.1.3"
 ```
 
 Las features por defecto son `system`, `disk`, `component`, `gpu`, `network`,
@@ -20,7 +20,7 @@ Las features por defecto son `system`, `disk`, `component`, `gpu`, `network`,
 
 ```toml
 [dependencies]
-sinf = { version = "0.1.2", default-features = false, features = ["system", "disk"] }
+sinf = { version = "0.1.3", default-features = false, features = ["system", "disk"] }
 ```
 
 | Feature | Por defecto | Añade |
@@ -43,7 +43,7 @@ Activa features opcionales directamente:
 
 ```toml
 [dependencies]
-sinf = { version = "0.1.2", features = ["serde", "multithread"] }
+sinf = { version = "0.1.3", features = ["serde", "multithread"] }
 ```
 
 ## Modelo mental
@@ -53,7 +53,7 @@ sinf = { version = "0.1.2", features = ["serde", "multithread"] }
 - `System` contiene el estado refrescable de CPU, memoria y procesos.
 - `Disks`, `Components`, `Gpus`, `Networks`, `Users` y `Groups` son
   colecciones con sus propios constructores y métodos `refresh`.
-- `Hardware` es una instantánea de inventario con `Hardware::refresh`.
+- `Hardware` es una instantánea de inventario con `Hardware::new_with_specifics(HardwareRefreshKind)` para secciones selectivas y `Hardware::refresh` para recargar.
 - `Motherboard` y `Product` exponen identidad estática de placa y producto.
 
 Los constructores que pueden fallar devuelven `Result<T, sinf::Error>`:
@@ -608,6 +608,10 @@ bytes/paquetes/errores, `mac_address`, `ip_networks`, `mtu`,
 `transmit_link_speed`, `receive_link_speed` y `operational_state`. Los
 contadores delta (`received`, `transmitted`, ...) necesitan dos refrescos; los
 totales (`total_received`, ...) son acumulados.
+`Networks::new_with_refreshed_addresses()` devuelve nombres de interfaz, MACs y
+redes IP sin contadores de enlace ni detalles wireless; en Linux y Android usa
+una sola pasada `getifaddrs`, mientras otras plataformas caen a
+`new_with_refreshed_list()`.
 
 `MacAddr` envuelve `[u8; 6]`, expone `UNSPECIFIED` e `is_unspecified()`, parsea
 desde strings e implementa `Display`. `IpNetwork` expone `addr` y `prefix`,
@@ -717,8 +721,12 @@ for gpu in &gpus {
 `used_memory()`; las GPUs se comparan y ordenan por dirección PCI. `PCI` expone
 `domain`, `bus`, `device` y `function`, implementa `Display` y `FromStr`, y
 acepta la dirección sintética de las M-series. `Gpus` soporta `new()`,
-`new_with_refreshed_list()`, `refresh(remove_not_listed_gpus)` y acceso tipo
-slice.
+`new_with_refreshed_list()`, `new_with_refreshed_names()`,
+`refresh(remove_not_listed_gpus)` y acceso tipo slice.
+`new_with_refreshed_names()` rellena solo nombres de vendor/modelo (uso y
+memoria quedan en `None`); en Linux y Android resuelve dispositivos PCI de
+clase display y nombres de `pci.ids` sin inicializar NVML/Vulkan, y otras
+plataformas caen a `new_with_refreshed_list()`.
 
 El soporte de GPU depende de la plataforma y de los drivers. Las GPUs Apple
 M-series usan una dirección PCI sintética. Los nombres de vendor salen de la
@@ -790,6 +798,14 @@ Los campos de `Hardware` son `bios`, `board`, `chassis`, `memory_devices`,
 `network_devices`, `pci_devices`, `usb_devices`, `batteries`, `power_supplies`,
 `sensors`, `displays` y `storage_devices`. `Hardware::refresh()` recarga la
 instantánea y conserva la anterior si la recarga falla.
+`Hardware::new_with_specifics(HardwareRefreshKind)` carga solo las secciones
+seleccionadas. Construye el kind desde `HardwareRefreshKind::nothing()` o
+`everything()` con `with_firmware()`, `with_memory_devices()`,
+`with_network_devices()`, `with_pci_devices()`, `with_usb_devices()`,
+`with_power_supplies()`, `with_sensors()`, `with_displays()` y
+`with_storage_devices()` (cada uno con su `without_*` y getter). Linux y Android
+ejecutan solo esos loaders; Windows, macOS y los backends stub delegan en el
+`Hardware::new()` completo.
 
 - Campos de `Bios`: `vendor`, `version`, `release_date`.
 - Campos de `Board`: `vendor`, `name`, `version`, `serial`, `asset_tag`.
@@ -1165,12 +1181,12 @@ contenedores no aplica y queda en `None`.
 | `NetworkData` | `received`, `total_received`, `transmitted`, `total_transmitted`, `packets_received`, `total_packets_received`, `packets_transmitted`, `total_packets_transmitted`, `errors_on_received`, `total_errors_on_received`, `errors_on_transmitted`, `total_errors_on_transmitted`, `mac_address`, `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed`, `operational_state`, `duplex`, `carrier`, `carrier_changes`, `rx_dropped`, `tx_dropped`, `rx_multicast`, `tx_multicast`, `collisions`, `rx_fifo_errors`, `tx_fifo_errors`, `wireless` |
 | `Disk` | `kind`, `id`, `name`, `file_system`, `mount_point`, `total_space`, `available_space`, `is_removable`, `is_read_only`, `usage`, `refresh`, `refresh_specifics`, `partitions`, `health`, `inodes`, `mount_options`, `io` |
 | `Disks` | `new`, `new_with_refreshed_list`, `new_with_refreshed_list_specifics`, `refresh`, `refresh_specifics`, `partitions` |
-| `Networks` | `new`, `new_with_refreshed_list`, `refresh`, `routes`, `dns_servers`, `neighbors`, `connections` |
+| `Networks` | `new`, `new_with_refreshed_list`, `new_with_refreshed_addresses`, `refresh`, `routes`, `dns_servers`, `neighbors`, `connections` |
 | `Component` / `Components` | `temperature`, `max`, `critical`, `label`, `id`, `refresh`; `Components::{new, new_with_refreshed_list, refresh}` |
-| `Gpu` / `Gpus` | `pci`, `vendor`, `model`, `usage`, `total_memory`, `used_memory`; `Gpus::{new, new_with_refreshed_list, refresh}` |
+| `Gpu` / `Gpus` | `pci`, `vendor`, `model`, `usage`, `total_memory`, `used_memory`; `Gpus::{new, new_with_refreshed_list, new_with_refreshed_names, refresh}` |
 | `User` / `Users` | `id`, `group_id`, `name`, `groups`; `Users::{new, new_with_refreshed_list, refresh, get_user_by_id}` |
 | `Group` / `Groups` | `id`, `name`; `Groups::{new, new_with_refreshed_list, refresh}` |
-| `Hardware` | `new`, `refresh` |
+| `Hardware` | `new`, `new_with_specifics`, `refresh` |
 
 ## Variantes de enums
 
@@ -1199,7 +1215,7 @@ contenedores no aplica y queda en `None`.
 | `sinf::gpu` | `Gpu`, `Gpus`, `PCI` |
 | `sinf::network` | `Networks`, `NetworkData`, `MacAddr`, `MacAddrFromStrError`, `IpNetwork`, `IpNetworkFromStrError`, `InterfaceOperationalState`, `LinkDuplex`, `Route`, `Neighbor`, `NeighborState`, `Connection`, `WirelessInfo` |
 | `sinf::user` | `User`, `Users`, `Group`, `Groups` |
-| `sinf::hardware` | `Hardware`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
+| `sinf::hardware` | `Hardware`, `HardwareRefreshKind`, `Bios`, `Board`, `Chassis`, `MemoryDevice`, `NetworkDevice`, `NetworkBusType`, `UsbNetworkInfo`, `PciDevice`, `UsbDevice`, `Battery`, `PowerSupply`, `PowerSupplyKind`, `Sensor`, `SensorKind`, `Display`, `StorageDevice` |
 | `sinf::common` | `DiskUsage`, `Uid`, `Gid`, y `Sid` en Windows |
 | `sinf::prelude` | Re-exports de conveniencia de tipos comunes |
 | `sinf::Error` | `Unsupported`, `Io`, `Other` |

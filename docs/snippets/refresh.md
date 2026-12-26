@@ -29,3 +29,6 @@ sys.refresh_processes_specifics(
 `UpdateKind::OnlyIfNotSet` avoids expensive lookups when the value is already
 known; `UpdateKind::Always` forces a refresh. `Disks`, `Networks`, `Users`,
 `Groups`, `Components` and `Gpus` use `refresh` directly.
+`Hardware::new_with_specifics(HardwareRefreshKind)` selects inventory sections;
+`Networks::new_with_refreshed_addresses()` and `Gpus::new_with_refreshed_names()`
+create address-only and name-only snapshots.

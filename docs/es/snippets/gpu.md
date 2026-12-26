@@ -22,3 +22,6 @@ for gpu in &gpus {
 
 El soporte de GPU depende de la plataforma y de los drivers disponibles. Las
 GPUs Apple M-series reportan una dirección PCI sintética.
+`Gpus::new_with_refreshed_names()` carga solo los nombres de vendor/modelo sin
+detalle de uso ni memoria; en Linux y Android evita la inicialización de
+NVML/Vulkan.
