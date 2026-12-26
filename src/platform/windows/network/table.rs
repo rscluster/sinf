@@ -3,7 +3,9 @@ use std::ffi::OsString;
 
 use crate::NetworkData;
 use crate::platform::network_data::{LinkDetails, NetworkDataInner, NetworkSnapshot};
-use crate::sys::ffi::network::{InterfaceRow, interface_rows};
+use crate::sys::ffi::network::InterfaceRow;
+#[cfg(feature = "hardware")]
+use crate::sys::ffi::network::interface_rows;
 
 fn link_speed(value: u64) -> Option<u64> {
     (value != 0).then_some(value)
