@@ -28,6 +28,18 @@ impl Networks {
 
     impl_new_with_refreshed_list!(Networks, false);
 
+    /// Creates a [`Networks`] with interface names, MAC addresses and IP networks only.
+    pub fn new_with_refreshed_addresses() -> Result<Self, Error> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => {
+                Ok(Self {
+                    inner: NetworksInner::new_with_addresses()?,
+                })
+            }
+            _ => Self::new_with_refreshed_list(),
+        }
+    }
+
     /// Refreshes network interface data.
     pub fn refresh(&mut self, remove_not_listed_interfaces: bool) {
         // Most supported systems first list all interfaces, then `retain` only the refreshed ones, then read each interface.

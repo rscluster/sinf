@@ -1,3 +1,4 @@
+mod addresses;
 mod details;
 mod neighbors;
 mod nl80211;
@@ -29,6 +30,12 @@ impl NetworksInner {
     pub(crate) fn new() -> Result<Self, Error> {
         Ok(Self {
             interfaces: HashMap::new(),
+        })
+    }
+
+    pub(crate) fn new_with_addresses() -> Result<Self, Error> {
+        Ok(Self {
+            interfaces: addresses::load(),
         })
     }
 

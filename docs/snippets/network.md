@@ -34,3 +34,6 @@ for neighbor in networks.neighbors() {
 
 `received()` and `transmitted()` return the delta since the previous refresh;
 `total_received()` and `total_transmitted()` return accumulated counters.
+`Networks::new_with_refreshed_addresses()` loads interface names, MAC addresses
+and IP networks without link counters or wireless details; on Linux and Android
+it avoids the full sysfs/wireless refresh.
