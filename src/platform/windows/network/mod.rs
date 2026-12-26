@@ -71,7 +71,9 @@ impl NetworksInner {
             rows.as_deref(),
             remove_not_listed_interfaces,
         );
-        refresh_networks_addresses(&mut self.interfaces);
+        if let Some(rows) = rows.as_deref() {
+            refresh_networks_addresses(&mut self.interfaces, rows);
+        }
         refresh_wireless(&mut self.interfaces, rows.as_deref());
     }
 }
