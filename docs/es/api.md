@@ -65,7 +65,7 @@ seleccionadas: parte de `HardwareRefreshKind::nothing()` o `everything()` y usa
 `with_firmware`, `with_memory_devices`, `with_network_devices`,
 `with_pci_devices`, `with_usb_devices`, `with_power_supplies`, `with_sensors`,
 `with_displays` y `with_storage_devices` (cada uno con su `without_*` y getter).
-Linux y Android ejecutan solo los loaders seleccionados; Windows, macOS y los
+Linux, Android y macOS ejecutan solo los loaders seleccionados; Windows y los
 backends stub delegan en el `Hardware::new()` completo. Los dispositivos de red
 incluyen `bus_type`, `is_wireless` y, para interfaces USB, el `UsbNetworkInfo`
 correlacionado (vendor/product/serial) sin añadir a la lista dispositivos USB
@@ -328,7 +328,7 @@ hardware y particiones cuando el backend expone trabajo independiente y el
 volumen es suficiente; los colectores pequeños siguen siendo secuenciales para
 evitar el coste de hilos.
 El uso de CPU y procesos requiere al menos `MINIMUM_CPU_UPDATE_INTERVAL` entre
-lecturas; Linux/Android pueden sobrescribir ese mínimo para CPU con
+lecturas; Linux/Android/macOS pueden sobrescribir ese mínimo para CPU con
 `CpuRefreshKind::with_min_interval(Duration)` (por defecto no cambia).
 
 ## Soporte de plataformas

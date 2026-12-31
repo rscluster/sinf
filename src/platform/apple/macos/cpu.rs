@@ -1,3 +1,14 @@
+use std::time::Duration;
+
+use crate::CpuRefreshKind;
+
+/// macOS CPU sampling floor: `CpuRefreshKind::min_interval` override or default.
+pub(crate) fn cpu_min_interval(refresh_kind: CpuRefreshKind) -> Duration {
+    refresh_kind
+        .min_interval()
+        .unwrap_or(crate::MINIMUM_CPU_UPDATE_INTERVAL)
+}
+
 #[cfg(feature = "apple-sandbox")]
 pub(crate) fn get_cpu_frequency(_brand: &str) -> u64 {
     0

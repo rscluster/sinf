@@ -1266,3 +1266,29 @@ fn test_cpu_processes_usage() {
 
     assert!(sys.processes().iter().any(|(_, p)| p.cpu_usage() > 0.));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_process_refresh_keeps_state_for_only_if_not_set_fields() {
+    use sinf::system::ProcessStatus;
+
+    let Ok(mut s) = System::new() else { return };
+    let mut p = start_proc!("3", "RefreshSignal");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let pid = Pid::from_u32(p.id() as _);
+    let kind = ProcessRefreshKind::everything()
+        .without_root()
+        .without_gpu_usage()
+        .without_gpu_memory()
+        .without_tasks();
+
+    s.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), false, kind);
+    s.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), false, kind);
+    p.kill().expect("Unable to kill process");
+
+    let process = s.process(pid).expect("Process not found!");
+    assert!(!process.name().is_empty());
+    assert_eq!(process.cmd(), &["sleep", "3"]);
+    assert!(process.exe().is_some());
+    assert!(!matches!(process.status(), ProcessStatus::Unknown(_)));
+}

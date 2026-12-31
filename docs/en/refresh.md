@@ -40,8 +40,8 @@ loop {
 
 The value differs per OS (for example 200 ms on Linux).
 
-`CpuRefreshKind` also accepts an opt-in `min_interval` override on Linux and
-Android (`with_min_interval(Duration)` / `without_min_interval()`); the default
+`CpuRefreshKind` also accepts an opt-in `min_interval` override on Linux,
+Android and macOS (`with_min_interval(Duration)` / `without_min_interval()`); the default
 is unchanged. Use `Duration::ZERO` to force an update, or a short interval when
 the caller controls sampling:
 
@@ -57,8 +57,9 @@ sys.refresh_cpu_specifics(
 );
 ```
 
-Other backends currently keep their platform default. The caller is responsible
-for choosing an interval large enough for a meaningful CPU usage delta.
+Other backends currently keep their platform default. On macOS the override also
+lowers the process CPU sampling floor. The caller is responsible for choosing an
+interval large enough for a meaningful CPU usage delta.
 
 ## macOS fast disk storage
 
@@ -72,8 +73,8 @@ see the disk snippet for details. The default and `everything()` stay exact.
 inventory sections. `Networks::new_with_refreshed_addresses()` returns interface
 names, MAC addresses and IP networks without counters or wireless details, and
 `Gpus::new_with_refreshed_names()` returns vendor/model names without usage or
-memory. Linux and Android use the optimized paths; other backends fall back to
-the full constructors.
+memory. Linux and Android use the optimized paths, macOS honors the selective
+hardware loaders, and other backends fall back to the full constructors.
 
 `Gpus::new_with_refreshed_list_without_vulkan()` is an opt-in Linux/Android
 variant that combines names with AMD sysfs data and NVIDIA NVML data when

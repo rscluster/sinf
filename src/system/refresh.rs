@@ -194,10 +194,10 @@ impl CpuRefreshKind {
 
     /// Overrides the minimum interval between CPU usage updates.
     ///
-    /// Linux/Android honor the override (use [`Duration::ZERO`] to force an
-    /// update); other backends currently keep their platform default. Callers
-    /// remain responsible for choosing a sampling interval large enough for a
-    /// meaningful usage delta.
+    /// Linux/Android and macOS honor the override (use [`Duration::ZERO`] to
+    /// force an update); other backends currently keep their platform default.
+    /// Callers remain responsible for choosing a sampling interval large
+    /// enough for a meaningful usage delta.
     pub fn with_min_interval(mut self, interval: Duration) -> Self {
         self.min_interval = Some(interval);
         self

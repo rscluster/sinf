@@ -1,5 +1,5 @@
 use libc::mach_port_t;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::sys::ffi::mach::{self, CpuData};
 use crate::sys::ffi::system;
@@ -11,6 +11,7 @@ pub(crate) struct SystemTimeInfo {
     old_cpu_info: CpuData,
     last_update: Option<Instant>,
     prev_time_interval: f64,
+    min_interval: Duration,
 }
 
 impl SystemTimeInfo {
@@ -41,13 +42,18 @@ impl SystemTimeInfo {
             old_cpu_info,
             last_update: None,
             prev_time_interval: 0.,
+            min_interval: crate::MINIMUM_CPU_UPDATE_INTERVAL,
         })
+    }
+
+    pub fn set_min_interval(&mut self, min_interval: Option<Duration>) {
+        self.min_interval = min_interval.unwrap_or(crate::MINIMUM_CPU_UPDATE_INTERVAL);
     }
 
     pub fn get_time_interval(&mut self, port: mach_port_t) -> f64 {
         let need_cpu_usage_update = self
             .last_update
-            .map(|last_update| last_update.elapsed() >= crate::MINIMUM_CPU_UPDATE_INTERVAL)
+            .map(|last_update| last_update.elapsed() >= self.min_interval)
             .unwrap_or(true);
         if need_cpu_usage_update {
             let mut total = 0u32;
@@ -71,7 +77,7 @@ impl SystemTimeInfo {
 
             // Convert the ticks to nanoseconds.
             let base_interval = total as f64 / cpu_count as f64 * self.clock_per_sec;
-            let smallest = crate::MINIMUM_CPU_UPDATE_INTERVAL.as_secs_f64() * 1_000_000_000.0;
+            let smallest = self.min_interval.as_secs_f64() * 1_000_000_000.0;
             self.prev_time_interval = if base_interval < smallest {
                 smallest
             } else {

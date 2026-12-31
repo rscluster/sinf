@@ -33,7 +33,7 @@
 - **Safe public API**: public modules use `#![forbid(unsafe_code)]`; OS access stays behind safe platform wrappers.
 - **Direct reads**: uses `procfs`/`sysfs`, Win32, IOKit and BSD syscalls. On Linux the default build depends only on `libc`; platform crates are used only on their targets.
 - **Hardware inventory**: BIOS/SMBIOS (including empty memory slots), RAM modules, PCI/PCIe link details, USB, power supplies (batteries, UPS, mains), hwmon/SMC/ACPI sensors, displays and storage on Linux, Android, Windows and partially on macOS.
-- **Additive fast snapshots**: `Hardware::new_with_specifics(HardwareRefreshKind)`, `Networks::new_with_refreshed_addresses()` and `Gpus::new_with_refreshed_names()` load only the data you need; Linux/Android use optimized paths and other platforms keep the full behavior.
+- **Additive fast snapshots**: `Hardware::new_with_specifics(HardwareRefreshKind)`, `Networks::new_with_refreshed_addresses()` and `Gpus::new_with_refreshed_names()` load only the data you need; Linux/Android use optimized paths, macOS honors selective hardware loaders, and other platforms keep the full behavior.
 - **Checked**: cross-platform CI, fuzzing, `cargo audit` and `cargo deny`.
 
 ## Supported platforms

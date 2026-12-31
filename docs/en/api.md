@@ -57,7 +57,7 @@ PCI devices (link speed/width, NUMA node and IOMMU group on Linux/Android),
 USB devices, batteries, all power supplies (`PowerSupply`/`PowerSupplyKind`),
 sensors (`Sensor`/`SensorKind` with `min`/`max`/`critical`/`alarm`, humidity,
 energy and read-only PWM where exposed), displays and physical storage devices.
-`Hardware::refresh()` reloads it. `Hardware::new_with_specifics(HardwareRefreshKind)` loads only the selected sections: start from `HardwareRefreshKind::nothing()` or `everything()` and use `with_firmware`, `with_memory_devices`, `with_network_devices`, `with_pci_devices`, `with_usb_devices`, `with_power_supplies`, `with_sensors`, `with_displays` and `with_storage_devices` (each has a `without_*` counterpart and a getter). Linux and Android run only the selected loaders; Windows, macOS and stub backends delegate to the full `Hardware::new()`. Network devices include `bus_type`, `is_wireless` and, for USB interfaces, the correlated `UsbNetworkInfo` (vendor/product/serial) without adding non-network USB devices to the list.
+`Hardware::refresh()` reloads it. `Hardware::new_with_specifics(HardwareRefreshKind)` loads only the selected sections: start from `HardwareRefreshKind::nothing()` or `everything()` and use `with_firmware`, `with_memory_devices`, `with_network_devices`, `with_pci_devices`, `with_usb_devices`, `with_power_supplies`, `with_sensors`, `with_displays` and `with_storage_devices` (each has a `without_*` counterpart and a getter). Linux, Android and macOS run only the selected loaders; Windows and stub backends delegate to the full `Hardware::new()`. Network devices include `bus_type`, `is_wireless` and, for USB interfaces, the correlated `UsbNetworkInfo` (vendor/product/serial) without adding non-network USB devices to the list.
 
 Hardware inventory is implemented by the Linux backend on Linux and Android
 through sysfs/procfs, by the Windows backend through SMBIOS, SetupAPI and Win32
@@ -316,7 +316,7 @@ run sequentially. The feature also parallelizes extended CPU, network, hardware
 inventory and partition collection when the backend exposes independent work and
 the workload is large enough; small collectors stay sequential to avoid thread
 overhead. CPU and process usage require at least `MINIMUM_CPU_UPDATE_INTERVAL`
-between reads; Linux/Android callers can override that floor for CPU usage with
+between reads; Linux/Android/macOS callers can override that floor for CPU usage with
 `CpuRefreshKind::with_min_interval(Duration)` (default unchanged).
 
 ## Platform support

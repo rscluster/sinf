@@ -131,7 +131,8 @@ pub(crate) fn update_existing_process(
         update_proc_disk_activity(p);
     }
 
-    let (user_time, system_time, thread_status) =
+    let need_thread_info = time_interval.is_none() || p.process_status == ProcessStatus::Run;
+    let (user_time, system_time, thread_status) = if need_thread_info {
         if let Some(thread_info) = ffi::thread_info(pid.as_pid_t()) {
             (
                 thread_info.pth_user_time,
@@ -140,7 +141,10 @@ pub(crate) fn update_existing_process(
             )
         } else {
             (0, 0, Some(ThreadStatus::Running))
-        };
+        }
+    } else {
+        (0, 0, None)
+    };
     p.status = thread_status;
     p.run_time = now.saturating_sub(p.start_time);
 

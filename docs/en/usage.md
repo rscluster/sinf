@@ -788,8 +788,8 @@ sections. Build the kind from `HardwareRefreshKind::nothing()` or `everything()`
 with `with_firmware()`, `with_memory_devices()`, `with_network_devices()`,
 `with_pci_devices()`, `with_usb_devices()`, `with_power_supplies()`,
 `with_sensors()`, `with_displays()` and `with_storage_devices()` (each has a
-`without_*` counterpart and a getter). Linux and Android run only those loaders;
-Windows, macOS and stub backends delegate to the full `Hardware::new()`.
+`without_*` counterpart and a getter). Linux, Android and macOS run only those
+loaders; Windows and stub backends delegate to the full `Hardware::new()`.
 
 - `Bios` fields: `vendor`, `version`, `release_date`.
 - `Board` fields: `vendor`, `name`, `version`, `serial`, `asset_tag`.

@@ -50,5 +50,5 @@ seleccionadas; construye el kind desde `HardwareRefreshKind::nothing()` o
 `everything()` con `with_firmware()`, `with_memory_devices()`,
 `with_network_devices()`, `with_pci_devices()`, `with_usb_devices()`,
 `with_power_supplies()`, `with_sensors()`, `with_displays()` y
-`with_storage_devices()`. Linux y Android ejecutan solo esos loaders; otras
-plataformas mantienen el comportamiento completo de `Hardware::new()`.
+`with_storage_devices()`. Linux, Android y macOS ejecutan solo esos loaders;
+otras plataformas mantienen el comportamiento completo de `Hardware::new()`.
