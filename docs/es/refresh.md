@@ -40,6 +40,26 @@ loop {
 
 El valor cambia según el SO (por ejemplo 200 ms en Linux).
 
+`CpuRefreshKind` acepta además un `min_interval` opcional en Linux y Android
+(`with_min_interval(Duration)` / `without_min_interval()`); el valor por
+defecto no cambia. Usa `Duration::ZERO` para forzar una actualización o un
+intervalo corto si el llamador controla el muestreo:
+
+```rust
+use std::time::Duration;
+use sinf::system::{CpuRefreshKind, System};
+
+let mut sys = System::new().unwrap();
+sys.refresh_cpu_specifics(
+    CpuRefreshKind::nothing()
+        .with_usage()
+        .with_min_interval(Duration::from_millis(25)),
+);
+```
+
+Otros backends mantienen por ahora su valor por defecto. El llamador debe
+elegir un intervalo lo bastante grande para obtener un delta de CPU útil.
+
 ## Almacenamiento de disco rápido en macOS
 
 En macOS, `DiskRefreshKind::nothing().with_storage().with_fast_storage()` omite
@@ -55,3 +75,12 @@ nombres de interfaz, MACs y redes IP sin contadores ni detalles wireless, y
 `Gpus::new_with_refreshed_names()` devuelve nombres de vendor/modelo sin uso ni
 memoria. Linux y Android usan las rutas optimizadas; otros backends caen a los
 constructores completos.
+
+`Gpus::new_with_refreshed_list_without_vulkan()` es una variante opt-in de
+Linux/Android que combina nombres con datos sysfs de AMD y NVML de NVIDIA cuando
+están disponibles sin cargar Vulkan; las GPUs que necesitarían Vulkan conservan
+el nombre con uso y memoria `None`. `Components::refresh_temperatures()` refresca
+solo las temperaturas de componentes ya listados sin reescanear sysfs, y
+`System::process_network_usages(&pids)` es la forma por lotes de
+`Process::network_usage()` (un único volcado TCP en Linux/Android para todos los
+PIDs).

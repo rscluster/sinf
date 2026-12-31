@@ -1,6 +1,6 @@
 use super::*;
 
-use super::ids::{Ids, refresh_user_group_ids};
+use super::ids::{Ids, update_user_group_ids};
 use super::memory::update_time_and_memory;
 use super::parse::{parse_stat_file, split_content};
 
@@ -50,7 +50,7 @@ pub(super) fn update_proc_info(
     update_parent_pid(p, parent_pid, parts);
 
     p.status = parts.status;
-    refresh_user_group_ids(p, ids, refresh_kind);
+    update_user_group_ids(p, ids, refresh_kind, proc_dir, buffers);
 
     if refresh_kind.exe().needs_update(|| p.exe.is_none()) {
         // Do not use `cmd[0]`; it is not equivalent.
@@ -80,15 +80,7 @@ pub(super) fn update_proc_info(
         update_optional_path(&mut p.root, proc_dir.read_link(c"root", &mut buffers.buf));
     }
 
-    update_time_and_memory(
-        proc_dir,
-        p,
-        parts,
-        uptime,
-        info,
-        refresh_kind,
-        &mut buffers.buf,
-    );
+    update_time_and_memory(p, parts, uptime, info, refresh_kind);
     if refresh_kind.disk_usage() {
         update_process_disk_activity(p, proc_dir, &mut buffers.buf);
     }

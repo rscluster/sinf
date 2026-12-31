@@ -20,6 +20,17 @@ impl Components {
 
     impl_new_with_refreshed_list!(Components, true);
 
+    /// Refreshes only the temperatures of already listed components.
+    ///
+    /// Unlike [`Components::refresh`], this does not rescan the sensor
+    /// directories, so it is cheaper for periodic temperature updates between
+    /// full rediscoveries.
+    pub fn refresh_temperatures(&mut self) {
+        for component in self.inner.components.iter_mut() {
+            component.refresh();
+        }
+    }
+
     /// Refreshes the component list.
     pub fn refresh(&mut self, remove_not_listed_components: bool) {
         self.inner.refresh();

@@ -66,3 +66,29 @@ fn test_cpu_usage_publishes_bounded_deltas() {
             .all(|cpu| cpu.usage().is_finite() && (0.0..=100.0).contains(&cpu.usage()))
     );
 }
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn test_cpu_min_interval_override() {
+    use sinf::system::{CpuRefreshKind, RefreshKind, System};
+    use std::time::{Duration, Instant};
+
+    let Ok(mut s) =
+        System::new_with_specifics(RefreshKind::nothing().with_cpu(CpuRefreshKind::everything()))
+    else {
+        return;
+    };
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(60) {
+        std::hint::black_box(0u64.wrapping_add(1));
+    }
+    s.refresh_cpu_specifics(
+        CpuRefreshKind::nothing()
+            .with_usage()
+            .with_min_interval(Duration::from_millis(10)),
+    );
+    assert!(
+        s.global_cpu_usage() > 0.0,
+        "with_min_interval(10 ms) should publish a sample after 60 ms of busy work"
+    );
+}

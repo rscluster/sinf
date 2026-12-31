@@ -4,6 +4,21 @@
 
 ### Added
 
+- `CpuRefreshKind::min_interval()`, `with_min_interval(Duration)` and
+  `without_min_interval()`: opt-in override of the Linux/Android CPU usage
+  minimum update interval (`Duration::ZERO` forces an update). The default
+  remains `MINIMUM_CPU_UPDATE_INTERVAL`; other backends keep their default.
+- `System::process_network_usages(&pids)`: batch form of
+  `Process::network_usage`. Linux/Android dump the TCP socket table once for
+  all requested PIDs; other backends fall back to per-process queries.
+- `Components::refresh_temperatures()`: refreshes only temperatures of already
+  listed components without rescanning sysfs. Linux/Android reuse open sysfs
+  handles and read folder metadata lazily during discovery.
+- `Gpus::new_with_refreshed_list_without_vulkan()`: Linux/Android GPU list
+  combining PCI/`pci.ids` names with AMD sysfs and NVIDIA NVML data without
+  loading Vulkan; Vulkan-dependent GPUs keep names with `None` usage/memory.
+  Its `refresh()` stays in no-Vulkan mode. Other backends fall back to the
+  full constructor.
 - `System::open_files_lists(&pids)`: batch open-file query for several
   processes. Windows reads the system handle table once and resolves each
   requested process's disk handles (omitting processes it cannot open); Linux
@@ -21,6 +36,16 @@
 
 ### Changed
 
+- Linux process refresh no longer reads `/proc/<pid>/status` for every process
+  on every refresh: user/group IDs are read lazily via `openat` only when a
+  process needs them (`OnlyIfNotSet` for new processes or `Always`), while
+  explicit PID refreshes still use status for task detection. RSS/VSZ come from
+  the already-parsed `stat` fields instead of a separate `statm` open.
+- Linux `Networks::connections()` parses its five `/proc/net/*` sources with
+  allocation-free field parsing and concurrent reads while preserving source
+  order.
+- Linux `System::cpu_details()` reads `/proc/cpuinfo` once for both CPU
+  identity and feature flags.
 - Windows CPU usage is sampled from
   `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` deltas
   instead of PDH `% Idle Time` counters, removing the ~650 ms one-time PDH

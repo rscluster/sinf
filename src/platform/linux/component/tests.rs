@@ -224,3 +224,24 @@ fn test_thermal_zone_used_when_hwmon_has_no_temperature() {
     assert_eq!(components.list()[0].id(), Some("thermal_zone0"));
     assert_eq!(components.list()[0].temperature(), Some(1.234));
 }
+
+#[test]
+fn test_refresh_temperatures_keeps_list_and_updates_values() {
+    let temp_dir = tempfile::tempdir().expect("failed to create temporary directory");
+    let hwmon0_dir = temp_dir.path().join("hwmon/hwmon0");
+    fs::create_dir_all(&hwmon0_dir).expect("failed to create hwmon0 directory");
+    fs::write(hwmon0_dir.join("name"), "test_name").expect("failed to write name");
+    fs::write(hwmon0_dir.join("temp1_input"), "40000").expect("failed to write temp1_input");
+
+    let mut inner = ComponentsInner::new().unwrap();
+    inner.refresh_from_sys_class_path(temp_dir.path());
+    let mut components = Components { inner };
+    assert_eq!(components.len(), 1);
+    assert_eq!(components[0].temperature(), Some(40.0));
+
+    fs::write(hwmon0_dir.join("temp1_input"), "45000").expect("failed to update temp1_input");
+    fs::write(hwmon0_dir.join("temp2_input"), "50000").expect("failed to add temp2_input");
+    components.refresh_temperatures();
+    assert_eq!(components.len(), 1);
+    assert_eq!(components[0].temperature(), Some(45.0));
+}

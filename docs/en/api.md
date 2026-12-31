@@ -89,7 +89,7 @@ Key groups of methods:
 - Refresh: `refresh_all`, `refresh_specifics`, `refresh_memory_specifics`,
   `refresh_cpu_*`, `refresh_processes*`.
 - Processes: `processes`, `process`, `processes_by_name`,
-  `processes_by_exact_name`, `open_files_lists`.
+  `processes_by_exact_name`, `open_files_lists`, `process_network_usages`.
 - CPU: `cpus`, `global_cpu_usage`.
 - Memory: `total_memory`, `free_memory`, `available_memory`, `used_memory`,
   `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `cgroup_details`.
@@ -123,7 +123,11 @@ Android. macOS implements `thread_count` from
 `proc_taskinfo.pti_threadnum`; its other process extensions return `None`.
 `network_usage` is TCP-only: Linux/Android read `TCP_INFO`; Windows uses TCP
 extended statistics, where enabling byte collection normally requires
-administrator privileges (`tcp_sockets` is still populated). UDP and Unix socket
+administrator privileges (`tcp_sockets` is still populated).
+`System::process_network_usages(&pids)` is the batch form: Linux/Android dump
+the TCP socket table once for all requested PIDs, while Windows queries each
+process through `Process::network_usage` and other platforms return an empty
+map, omitting missing/unavailable processes. UDP and Unix socket
 traffic are not included. `tasks` is available on Linux, Android, Windows,
 macOS, FreeBSD and NetBSD; on macOS tasks are the 64-bit thread IDs reported by
 `PROC_PIDLISTTHREADS` (`Pid` is `u64` on that target). `thread_kind` is only
@@ -188,6 +192,8 @@ shape:
 - `new()` creates an empty collection.
 - `new_with_refreshed_list()` creates and refreshes it.
 - `Networks::new_with_refreshed_addresses()` and `Gpus::new_with_refreshed_names()` create address-only and name-only snapshots (see their sections).
+- `Gpus::new_with_refreshed_list_without_vulkan()` creates a Linux/Android GPU list without Vulkan (names + AMD sysfs/NVIDIA NVML where available).
+- `Components::refresh_temperatures()` refreshes temperatures of listed components without rescanning sysfs.
 - `refresh(...)` updates it.
 - They implement `Deref` to a slice (or map for `Networks`) and
   `IntoIterator` for `&` and `&mut` where applicable.
@@ -283,6 +289,11 @@ display-class PCI devices and `pci.ids` names without NVML/Vulkan
 initialization, on Windows it lists DXGI adapters without creating the PDH
 GPU-engine query (created lazily by the first full refresh; `Gpus::new()` does
 not create it either), and other platforms fall back to
+`new_with_refreshed_list()`.
+`Gpus::new_with_refreshed_list_without_vulkan()` is an additive Linux/Android
+constructor that keeps names plus AMD sysfs and NVIDIA NVML data without ever
+loading Vulkan; GPUs requiring Vulkan keep their name and leave usage/memory as
+`None`. Its `refresh()` stays in no-Vulkan mode. Other backends fall back to
 `new_with_refreshed_list()`. On Windows `Component`/`Components` refresh
 re-probes the ACPI thermal zone through WMI on every call (including when the
 list is empty), so a slower refresh cadence is reasonable there.
@@ -305,7 +316,8 @@ run sequentially. The feature also parallelizes extended CPU, network, hardware
 inventory and partition collection when the backend exposes independent work and
 the workload is large enough; small collectors stay sequential to avoid thread
 overhead. CPU and process usage require at least `MINIMUM_CPU_UPDATE_INTERVAL`
-between reads.
+between reads; Linux/Android callers can override that floor for CPU usage with
+`CpuRefreshKind::with_min_interval(Duration)` (default unchanged).
 
 ## Platform support
 

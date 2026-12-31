@@ -8,6 +8,7 @@ mod cpu_info;
 mod info;
 mod memory_info;
 mod motherboard;
+mod network_usage;
 mod open_files;
 mod pid;
 mod process;

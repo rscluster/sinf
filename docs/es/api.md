@@ -101,7 +101,7 @@ Grupos de métodos:
 - Refresco: `refresh_all`, `refresh_specifics`, `refresh_memory_specifics`,
   `refresh_cpu_*`, `refresh_processes*`.
 - Procesos: `processes`, `process`, `processes_by_name`,
-  `processes_by_exact_name`, `open_files_lists`.
+  `processes_by_exact_name`, `open_files_lists`, `process_network_usages`.
 - CPU: `cpus`, `global_cpu_usage`.
 - Memoria: `total_memory`, `free_memory`, `available_memory`, `used_memory`,
   `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `cgroup_details`.
@@ -203,6 +203,8 @@ patrón:
 - `new()` crea una colección vacía.
 - `new_with_refreshed_list()` la crea y refresca.
 - `Networks::new_with_refreshed_addresses()` y `Gpus::new_with_refreshed_names()` crean instantáneas solo de direcciones y solo de nombres (véase cada sección).
+- `Gpus::new_with_refreshed_list_without_vulkan()` crea una lista de GPUs Linux/Android sin Vulkan (nombres + sysfs AMD/NVML NVIDIA si están disponibles).
+- `Components::refresh_temperatures()` refresca temperaturas de componentes ya listados sin reescanear sysfs.
 - `refresh(...)` la actualiza.
 - Implementan `Deref` a slice (o mapa para `Networks`) e `IntoIterator` para
   `&` y `&mut` cuando aplica.
@@ -294,7 +296,8 @@ devuelve `Some(SID)` cuando se puede resolver el grupo primario.
 exponen el sensor.
 
 `Gpu` expone `pci`, `vendor`, `model`, `usage`, `total_memory` y
-`used_memory`. `Gpus::new_with_refreshed_names()` rellena solo los nombres de
+`used_memory`. `Gpus::new_with_refreshed_list_without_vulkan()` es un constructor aditivo de Linux/Android que mantiene nombres más datos sysfs de AMD y NVML de NVIDIA sin cargar nunca Vulkan; las GPUs que lo necesiten conservan el nombre con uso/memoria `None`, y su `refresh()` sigue en modo sin Vulkan. El resto de backends cae a `new_with_refreshed_list()`.
+`Gpus::new_with_refreshed_names()` rellena solo los nombres de
 vendor y modelo (uso y memoria quedan en `None`); en Linux y Android resuelve
 dispositivos PCI de clase display y nombres de `pci.ids` sin inicializar
 NVML/Vulkan, en Windows lista adaptadores DXGI sin crear la consulta PDH de GPU
@@ -325,7 +328,8 @@ hardware y particiones cuando el backend expone trabajo independiente y el
 volumen es suficiente; los colectores pequeños siguen siendo secuenciales para
 evitar el coste de hilos.
 El uso de CPU y procesos requiere al menos `MINIMUM_CPU_UPDATE_INTERVAL` entre
-lecturas.
+lecturas; Linux/Android pueden sobrescribir ese mínimo para CPU con
+`CpuRefreshKind::with_min_interval(Duration)` (por defecto no cambia).
 
 ## Soporte de plataformas
 

@@ -22,24 +22,31 @@ impl GpusInner {
     }
 
     fn refresh_names(&mut self) {
-        let devices = pci_gpu_devices();
-        if devices.is_empty() {
-            return;
-        }
-        let targets: Vec<(u32, u32)> = devices
-            .iter()
-            .map(|(_, vendor, device)| (*vendor, *device))
-            .collect();
-        let names = pci_names(&targets);
-        for (pci, vendor_id, device_id) in devices {
-            let Some((vendor, model)) = names.get(&(vendor_id, device_id)) else {
-                continue;
-            };
-            let gpu = GpuInner::new(pci, vendor, model.as_ref());
-            self.gpus.push(Gpu { inner: gpu });
-        }
-        self.gpus.sort();
+        self.gpus = named_gpus();
     }
+}
+
+pub(super) fn named_gpus() -> Vec<Gpu> {
+    let devices = pci_gpu_devices();
+    if devices.is_empty() {
+        return Vec::new();
+    }
+    let targets: Vec<(u32, u32)> = devices
+        .iter()
+        .map(|(_, vendor, device)| (*vendor, *device))
+        .collect();
+    let names = pci_names(&targets);
+    let mut gpus: Vec<Gpu> = devices
+        .into_iter()
+        .filter_map(|(pci, vendor_id, device_id)| {
+            let (vendor, model) = names.get(&(vendor_id, device_id))?;
+            Some(Gpu {
+                inner: GpuInner::new(pci, vendor, model.as_ref()),
+            })
+        })
+        .collect();
+    gpus.sort();
+    gpus
 }
 
 pub(super) fn pci_gpu_devices() -> Vec<(PCI, u32, u32)> {

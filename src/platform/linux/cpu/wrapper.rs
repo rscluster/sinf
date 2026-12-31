@@ -46,9 +46,12 @@ impl CpusWrapper {
     }
 
     pub(crate) fn refresh(&mut self, only_update_global_cpu: bool, refresh_kind: CpuRefreshKind) {
+        let min_interval = refresh_kind
+            .min_interval()
+            .unwrap_or(crate::MINIMUM_CPU_UPDATE_INTERVAL);
         let need_cpu_usage_update = self
             .last_update
-            .map(|last_update| last_update.elapsed() >= crate::MINIMUM_CPU_UPDATE_INTERVAL)
+            .map(|last_update| last_update.elapsed() >= min_interval)
             .unwrap_or(true);
 
         let first = self.cpus.is_empty();
@@ -58,7 +61,7 @@ impl CpusWrapper {
             HashMap::new()
         };
 
-        // If the last CPU usage update is too recent (less than `MINIMUM_CPU_UPDATE_INTERVAL`), CPU times are not updated.
+        // If the last CPU usage update is too recent (less than the effective minimum interval), CPU times are not updated.
         if need_cpu_usage_update {
             self.last_update = Some(Instant::now());
             let f = match File::open("/proc/stat") {

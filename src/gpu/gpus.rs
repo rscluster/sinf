@@ -29,6 +29,24 @@ impl Gpus {
         }
     }
 
+    /// Creates a [`Gpus`] with vendor/model names and vendor data that does
+    /// not require Vulkan.
+    ///
+    /// On Linux and Android this combines PCI/vendor/model names with AMD
+    /// sysfs data and NVIDIA NVML data when available; GPUs that would need
+    /// Vulkan keep their name but leave usage and memory as `None`. Other
+    /// backends fall back to [`Gpus::new_with_refreshed_list`].
+    pub fn new_with_refreshed_list_without_vulkan() -> Result<Self, crate::Error> {
+        cfg_select! {
+            any(target_os = "linux", target_os = "android") => {
+                Ok(Self {
+                    inner: GpusInner::new_without_vulkan()?,
+                })
+            }
+            _ => Self::new_with_refreshed_list(),
+        }
+    }
+
     /// Refreshes the GPU list.
     pub fn refresh(&mut self, remove_not_listed_gpus: bool) {
         self.inner.refresh();

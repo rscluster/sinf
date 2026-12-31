@@ -43,7 +43,7 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
 
 ## Notas por plataforma
 
-- **Instantáneas selectivas**: `Hardware::new_with_specifics(HardwareRefreshKind)` carga solo las secciones de inventario seleccionadas; `Networks::new_with_refreshed_addresses()` devuelve nombres de interfaz, MACs y redes IP; `Gpus::new_with_refreshed_names()` devuelve nombres de vendor/modelo. Linux y Android usan las rutas optimizadas; otros backends caen a los constructores completos.
+- **Instantáneas selectivas**: `Hardware::new_with_specifics(HardwareRefreshKind)` carga solo las secciones de inventario seleccionadas; `Networks::new_with_refreshed_addresses()` devuelve nombres de interfaz, MACs y redes IP; `Gpus::new_with_refreshed_names()` devuelve nombres de vendor/modelo; `Gpus::new_with_refreshed_list_without_vulkan()` añade datos sysfs de AMD y NVML de NVIDIA sin cargar Vulkan. `Components::refresh_temperatures()` actualiza temperaturas sin reescanear sysfs y `System::process_network_usages(&pids)` agrupa consultas TCP. Linux y Android usan las rutas optimizadas; otros backends caen a los constructores completos.
 - **Contenedores Linux y WSL** pueden no exponer los dispositivos
   `hwmon`/`thermal` del host; los componentes pueden quedar vacíos o no
   coincidir con el host.

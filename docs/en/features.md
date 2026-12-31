@@ -44,7 +44,7 @@ Unsupported targets are rejected at compile time with a clear error.
 
 ## Platform notes
 
-- **Selective snapshots**: `Hardware::new_with_specifics(HardwareRefreshKind)` loads only the selected inventory sections; `Networks::new_with_refreshed_addresses()` returns interface names, MAC addresses and IP networks; `Gpus::new_with_refreshed_names()` returns vendor/model names. Linux and Android use the optimized paths; other backends fall back to the full constructors.
+- **Selective snapshots**: `Hardware::new_with_specifics(HardwareRefreshKind)` loads only the selected inventory sections; `Networks::new_with_refreshed_addresses()` returns interface names, MAC addresses and IP networks; `Gpus::new_with_refreshed_names()` returns vendor/model names; `Gpus::new_with_refreshed_list_without_vulkan()` adds AMD sysfs/NVIDIA NVML data without loading Vulkan. `Components::refresh_temperatures()` updates temperatures without rescanning sysfs, and `System::process_network_usages(&pids)` batches TCP usage queries. Linux and Android use the optimized paths; other backends fall back to the full constructors.
 - **Linux containers and WSL** may not expose the host's `hwmon`/`thermal`
   devices; component results can be empty or differ from the host.
 - **Apple sandbox**: use `apple-sandbox` to avoid restricted APIs in App Store

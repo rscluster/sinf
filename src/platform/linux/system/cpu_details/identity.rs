@@ -1,5 +1,3 @@
-use std::fs;
-
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct CpuIdentity {
     pub(super) vendor_id: Option<String>,
@@ -50,12 +48,6 @@ pub(super) fn parse_identity(content: &str) -> CpuIdentity {
     }
 
     identity
-}
-
-pub(super) fn identity() -> CpuIdentity {
-    fs::read_to_string("/proc/cpuinfo")
-        .map(|content| parse_identity(&content))
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

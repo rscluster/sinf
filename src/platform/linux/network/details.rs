@@ -124,7 +124,7 @@ pub(crate) fn dns_servers() -> Vec<IpAddr> {
         .collect()
 }
 
-fn state_name(state: &str) -> String {
+fn state_name(state: &str) -> &'static str {
     match state {
         "01" => "ESTABLISHED",
         "02" => "SYN_SENT",
@@ -138,9 +138,20 @@ fn state_name(state: &str) -> String {
         "0A" => "LISTEN",
         "0B" => "CLOSING",
         "0C" => "NEW_SYN_RECV",
-        _ => return format!("0x{state}"),
+        _ => "",
     }
-    .to_owned()
+}
+
+fn state_string(state: &str, udp: bool) -> String {
+    if udp && state == "07" {
+        return "UNCONN".to_owned();
+    }
+    let name = state_name(state);
+    if name.is_empty() {
+        format!("0x{state}")
+    } else {
+        name.to_owned()
+    }
 }
 
 fn socket_address(value: &str, ipv6: bool) -> Option<String> {
@@ -151,62 +162,85 @@ fn socket_address(value: &str, ipv6: bool) -> Option<String> {
         ipv4_from_hex(address)?
     };
     let port = u16::from_str_radix(port, 16).ok()?;
-    Some(match address {
-        IpAddr::V4(address) => format!("{address}:{port}"),
-        IpAddr::V6(address) => format!("[{address}]:{port}"),
-    })
+    let mut out = String::with_capacity(if ipv6 { 48 } else { 21 });
+    match address {
+        IpAddr::V4(address) => {
+            use std::fmt::Write;
+            let _ = write!(out, "{address}:{port}");
+        }
+        IpAddr::V6(address) => {
+            use std::fmt::Write;
+            let _ = write!(out, "[{address}]:{port}");
+        }
+    }
+    Some(out)
 }
 
 fn connections_from(path: &str, protocol: &str, ipv6: bool) -> Vec<Connection> {
-    let mut output = Vec::new();
     let Some(content) = read(path) else {
-        return output;
+        return Vec::new();
     };
+    let udp = protocol.starts_with("udp");
+    let mut output = Vec::with_capacity(content.len() / 80);
     for line in content.lines().skip(1) {
-        let fields = line.split_whitespace().collect::<Vec<_>>();
-        if fields.len() < 10 {
+        let mut fields = line.split_whitespace();
+        let Some(_sl) = fields.next() else {
+            continue;
+        };
+        let Some(local) = fields.next() else {
+            continue;
+        };
+        let Some(remote) = fields.next() else {
+            continue;
+        };
+        let Some(state) = fields.next() else {
+            continue;
+        };
+        // Skip tx_queue:rx_queue, tr:tm->when and retrnsmt.
+        if fields.nth(2).is_none() {
             continue;
         }
-        let (Some(local_address), Some(remote_address)) = (
-            socket_address(fields[1], ipv6),
-            socket_address(fields[2], ipv6),
-        ) else {
+        let uid = fields.next().and_then(|value| value.parse().ok());
+        let _timeout = fields.next();
+        let Some(inode) = fields.next().and_then(|value| value.parse::<u64>().ok()) else {
             continue;
         };
-        let Ok(inode) = fields[9].parse::<u64>() else {
+        let (Some(local_address), Some(remote_address)) =
+            (socket_address(local, ipv6), socket_address(remote, ipv6))
+        else {
             continue;
-        };
-        let state = if protocol.starts_with("udp") && fields[3] == "07" {
-            "UNCONN".to_owned()
-        } else {
-            state_name(fields[3])
         };
         output.push(Connection {
             protocol: protocol.to_owned(),
             local_address,
             remote_address,
-            state,
+            state: state_string(state, udp),
             inode,
-            uid: fields.get(7).and_then(|value| value.parse().ok()),
+            uid,
         });
     }
     output
 }
 
 fn unix_connections(path: &str) -> Vec<Connection> {
-    let mut output = Vec::new();
     let Some(content) = read(path) else {
-        return output;
+        return Vec::new();
     };
+    let mut output = Vec::with_capacity(content.len() / 80);
     for line in content.lines().skip(1) {
-        let fields = line.split_whitespace().collect::<Vec<_>>();
-        if fields.len() < 7 {
+        let mut fields = line.split_whitespace();
+        // Skip Num, RefCount, Protocol, Flags and Type.
+        if fields.nth(4).is_none() {
             continue;
         }
-        let Ok(inode) = fields[6].parse::<u64>() else {
+        let Some(state) = fields.next() else {
             continue;
         };
-        let state = match fields[5] {
+        let Some(inode) = fields.next().and_then(|value| value.parse::<u64>().ok()) else {
+            continue;
+        };
+        let local_address = fields.next().unwrap_or("(unnamed)");
+        let state = match state {
             "01" => "UNCONNECTED",
             "02" => "CONNECTING",
             "03" => "CONNECTED",
@@ -215,7 +249,7 @@ fn unix_connections(path: &str) -> Vec<Connection> {
         };
         output.push(Connection {
             protocol: "unix".to_owned(),
-            local_address: fields.get(7).copied().unwrap_or("(unnamed)").to_owned(),
+            local_address: local_address.to_owned(),
             remote_address: String::new(),
             state: state.to_owned(),
             inode,
@@ -275,11 +309,21 @@ fn parse_socket_source(source: SocketSource) -> Vec<Connection> {
 }
 
 pub(crate) fn connections() -> Vec<Connection> {
-    #[cfg(feature = "multithread")]
-    use rayon::iter::ParallelIterator;
-
-    let parts: Vec<Vec<Connection>> = crate::support::utils::into_iter(SOCKET_SOURCES.as_slice())
-        .map(|source| parse_socket_source(*source))
-        .collect();
+    // Each `/proc/net/*` source is independent; parsing them concurrently
+    // hides the slow kernel seq_file reads on Linux while keeping the exact
+    // source order (and therefore the result order) unchanged.
+    let parts: Vec<Vec<Connection>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = SOCKET_SOURCES
+            .iter()
+            .map(|source| {
+                let source = *source;
+                scope.spawn(move || parse_socket_source(source))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap_or_default())
+            .collect()
+    });
     parts.into_iter().flatten().collect()
 }

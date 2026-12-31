@@ -164,6 +164,7 @@ mod status;
 mod tests;
 
 pub(crate) use self::inner::compute_cpu_usage;
+pub(crate) use self::network::network_usages;
 pub(crate) use self::refresh::refresh_procs;
 
 #[cfg(all(feature = "fuzzing", target_os = "linux"))]

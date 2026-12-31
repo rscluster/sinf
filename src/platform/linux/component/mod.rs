@@ -4,7 +4,7 @@ use crate::{Component, Error};
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::fs::read_dir;
+use std::fs::{File, read_dir};
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
@@ -29,8 +29,12 @@ pub(crate) struct ComponentInner {
     label: String,
     // Historical minimum temperature - Read in:`temp[1-*]_lowest
     input_file: Option<PathBuf>,
+    /// Open handle for `input_file`, reused to avoid re-opening sysfs files on each refresh.
+    input_handle: Option<File>,
     /// `temp[1-*]_highest` file, read for the highest available value when present.
     highest_file: Option<PathBuf>,
+    /// Open handle for `highest_file`, reused to avoid re-opening sysfs files on each refresh.
+    highest_handle: Option<File>,
     pub(crate) updated: bool,
 }
 
@@ -43,7 +47,9 @@ impl ComponentInner {
                     temperature,
                     max,
                     input_file,
+                    input_handle,
                     highest_file,
+                    highest_handle,
                     ..
                 },
         }: Component,
@@ -58,9 +64,15 @@ impl ComponentInner {
         }
         if input_file.is_some() && input_file != self.input_file {
             self.input_file = input_file;
+            self.input_handle = input_handle;
+        } else if self.input_handle.is_none() {
+            self.input_handle = input_handle;
         }
         if highest_file.is_some() && highest_file != self.highest_file {
             self.highest_file = highest_file;
+            self.highest_handle = highest_handle;
+        } else if self.highest_handle.is_none() {
+            self.highest_handle = highest_handle;
         }
         self.updated = true;
     }
@@ -79,7 +91,11 @@ impl ComponentInner {
     /// Reads `hwmon` (hardware monitor) information from `folder`.
     fn from_hwmon(components: &mut Vec<Component>, folder: &Path) -> Option<()> {
         let dir = read_dir(folder).ok()?;
+        let folder_id = folder.file_name().and_then(OsStr::to_str);
         let mut matchings: HashMap<u32, Component> = HashMap::with_capacity(10);
+        // Read folder metadata lazily: most hwmon devices on a host expose no
+        // temp sensors, so avoid opening `name`/`device/model` for them.
+        let mut meta: Option<(String, Option<String>)> = None;
         for entry in dir.flatten() {
             if !entry.file_type().is_ok_and(|file_type| !file_type.is_dir()) {
                 continue;
@@ -94,21 +110,29 @@ impl ComponentInner {
             else {
                 continue;
             };
+            // Skip attributes that do not contribute to a component; the
+            // previous implementation still allocated entries for them and
+            // discarded them when no `tempN_input` existed.
+            if !matches!(item, "input" | "highest" | "crit" | "label" | "type") {
+                continue;
+            }
 
-            let component = matchings.entry(id).or_insert_with(|| Component {
-                inner: ComponentInner::default(),
+            let component = matchings.entry(id).or_insert_with(|| {
+                let (name, device_model) = meta.get_or_insert_with(|| {
+                    (
+                        get_file_line(&folder.join("name"), 16).unwrap_or_default(),
+                        get_file_line(&folder.join("device/model"), 16),
+                    )
+                });
+                let mut inner = ComponentInner {
+                    name: name.clone(),
+                    device_model: device_model.clone(),
+                    ..Default::default()
+                };
+                inner.id = folder_id.map(|folder_name| format!("{folder_name}_{id}"));
+                Component { inner }
             });
-            let component = &mut component.inner;
-            let name = get_file_line(&folder.join("name"), 16);
-            let component_id = folder
-                .file_name()
-                .and_then(OsStr::to_str)
-                .map(|f| format!("{f}_{id}"));
-            component.name = name.unwrap_or_default();
-            component.id = component_id;
-            let device_model = get_file_line(&folder.join("device/model"), 16);
-            component.device_model = device_model;
-            fill_component(component, item, folder, filename);
+            fill_component(&mut component.inner, item, folder, filename);
         }
         for (id, mut new_comp) in matchings
             .into_iter()
@@ -172,14 +196,24 @@ impl ComponentInner {
 
     pub(crate) fn refresh(&mut self) {
         let current = self
-            .input_file
-            .as_ref()
-            .and_then(|file| get_temperature_from_file(file.as_path()));
+            .input_handle
+            .as_mut()
+            .and_then(read_temperature_from_open)
+            .or_else(|| {
+                self.input_file
+                    .as_ref()
+                    .and_then(|file| get_temperature_from_file(file.as_path()))
+            });
         // Try to read the kernel's highest value; otherwise, compute one from the temperature.
         let max = self
-            .highest_file
-            .as_ref()
-            .and_then(|file| get_temperature_from_file(file.as_path()))
+            .highest_handle
+            .as_mut()
+            .and_then(read_temperature_from_open)
+            .or_else(|| {
+                self.highest_file
+                    .as_ref()
+                    .and_then(|file| get_temperature_from_file(file.as_path()))
+            })
             .or(current);
         if let Some(new_max) = max {
             self.max = Some(self.max.map_or(new_max, |old_max| old_max.max(new_max)));
