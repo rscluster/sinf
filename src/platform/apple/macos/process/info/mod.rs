@@ -66,11 +66,7 @@ pub(super) fn get_process_infos(
         .needs_update(|| process.environ.is_empty());
     let cmd_needs_update = refresh_kind.cmd().needs_update(|| process.cmd.is_empty());
     // Skip the expensive KERN_PROCARGS2 read when name, cmd, environ and exe are current.
-    if !process.name.is_empty()
-        && !exe_needs_update
-        && !environ_needs_update
-        && !cmd_needs_update
-    {
+    if !process.name.is_empty() && !exe_needs_update && !environ_needs_update && !cmd_needs_update {
         return true;
     }
 
