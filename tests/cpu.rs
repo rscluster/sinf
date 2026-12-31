@@ -48,3 +48,21 @@ fn test_too_rapid_cpu_refresh() {
 
     assert!(s.cpus().iter().any(|c| !c.usage().is_nan()));
 }
+
+#[test]
+fn test_cpu_usage_publishes_bounded_deltas() {
+    let Ok(mut s) = sinf::system::System::new() else {
+        return;
+    };
+    s.refresh_cpu_all();
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    s.refresh_cpu_all();
+
+    assert!(s.global_cpu_usage().is_finite());
+    assert!((0.0..=100.0).contains(&s.global_cpu_usage()));
+    assert!(
+        s.cpus()
+            .iter()
+            .all(|cpu| cpu.usage().is_finite() && (0.0..=100.0).contains(&cpu.usage()))
+    );
+}

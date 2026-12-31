@@ -101,7 +101,7 @@ Grupos de métodos:
 - Refresco: `refresh_all`, `refresh_specifics`, `refresh_memory_specifics`,
   `refresh_cpu_*`, `refresh_processes*`.
 - Procesos: `processes`, `process`, `processes_by_name`,
-  `processes_by_exact_name`.
+  `processes_by_exact_name`, `open_files_lists`.
 - CPU: `cpus`, `global_cpu_usage`.
 - Memoria: `total_memory`, `free_memory`, `available_memory`, `used_memory`,
   `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `cgroup_details`.
@@ -121,11 +121,18 @@ En Linux y Android, `Process` también expone `open_files_list`, `priority`,
 `network_usage`, `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`,
 `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`,
 `cgroup_path` y `cgroup`. Windows implementa `open_files_list` (enumeración de
-handles), `priority`, un `nice` aproximado, `affinity`, `io`,
-`security_context` (nivel de integridad del token), `network_usage`,
-`supplementary_groups` (SID de grupos del token) y `thread_count` (Toolhelp);
-`namespaces`, `socket_inodes`, los límites/seguridad y los métodos de cgroup
-devuelven `None`. macOS implementa `thread_count` desde
+handles; cada llamada recorre la tabla de handles del sistema, así que para
+varios procesos usa el lote `System::open_files_lists(&pids)`), `priority`, un
+`nice` aproximado, `affinity`, `io`, `security_context` (nivel de integridad
+del token), `network_usage`, `supplementary_groups` (SID de grupos del token) y
+`thread_count` (Toolhelp); `namespaces`, `socket_inodes`, los límites/seguridad
+y los métodos de cgroup devuelven `None`. En Windows `tasks()` recorre la lista
+de hilos del sistema por PID (`thread_count()` es barato), `status()` informa
+`Run` para todos los procesos y `start_time()` es `0` cuando no se puede abrir
+el proceso. `System::open_files_lists(&pids)` devuelve los archivos abiertos de
+varios procesos desde una única instantánea de la tabla de handles en Windows
+(omite los procesos que no puede abrir) y delega en `Process::open_files_list`
+por PID en Linux y Android. macOS implementa `thread_count` desde
 `proc_taskinfo.pti_threadnum`; el resto de extensiones de proceso devuelven
 `None`. `network_usage` es solo TCP: Linux/Android leen `TCP_INFO`; Windows usa
 estadísticas extendidas TCP, donde activar la recolección de bytes normalmente
@@ -158,7 +165,13 @@ temperatura y potencia del paquete.
 
 Se lee de `/proc/cpuinfo` y `/sys` en Linux y Android. Las temperaturas por
 CPU se mapean desde las etiquetas de `coretemp`/PECI cuando el driver las
-expone; la potencia de paquete usa RAPL o hwmon. Windows lee CPUID,
+expone; la potencia de paquete usa RAPL o hwmon. En Windows el uso de CPU se
+muestrea con deltas por procesador de
+`NtQuerySystemInformation(SystemProcessorPerformanceInformation)` (el primer
+refresco de uso registra la línea base), sin crear ninguna consulta PDH;
+`cpu_details()` ejecuta las consultas de esquema de energía/frecuencia y, con
+la feature `component`, la sonda WMI de la zona térmica (~10 ms por llamada).
+Windows lee CPUID,
 `GetLogicalProcessorInformationEx` y `CallNtPowerInformation`,
 vendor/modelo/familia/stepping y microcódigo de CPU, y opcionalmente la
 temperatura de la zona térmica ACPI; la temperatura por CPU y la potencia quedan
@@ -257,7 +270,11 @@ errores FIFO en `0`. `NetworkData::wireless` devuelve SSID, señal, calidad y
 frecuencia mediante nl80211/wireless extensions en Linux/Android y la API WLAN
 en Windows. Windows no expone inodos de socket ni UIDs numéricos, así que
 `inode` es `0` y `uid` es `None`. Otras plataformas devuelven colecciones vacías
-o `None`.
+o `None`. `Networks::routes_cached()` y `Networks::dns_servers_cached()` cachean
+el primer resultado tras cada `refresh()`: en Windows evitan repetir las
+consultas de rutas y DNS (`dns_servers()` cuesta unos milisegundos por llamada
+allí); en el resto de plataformas se comportan como `routes()` y
+`dns_servers()`.
 
 ## Usuarios y grupos
 
@@ -280,7 +297,12 @@ exponen el sensor.
 `used_memory`. `Gpus::new_with_refreshed_names()` rellena solo los nombres de
 vendor y modelo (uso y memoria quedan en `None`); en Linux y Android resuelve
 dispositivos PCI de clase display y nombres de `pci.ids` sin inicializar
-NVML/Vulkan, mientras otras plataformas caen a `new_with_refreshed_list()`.
+NVML/Vulkan, en Windows lista adaptadores DXGI sin crear la consulta PDH de GPU
+Engine (se crea de forma perezosa en el primer refresco completo; `Gpus::new()`
+tampoco la crea), y otras plataformas caen a `new_with_refreshed_list()`. En
+Windows el refresco de `Component`/`Components` vuelve a sondear la zona
+térmica ACPI por WMI en cada llamada (incluso con la lista vacía), así que allí
+es razonable una cadencia de refresco más lenta.
 El soporte depende de la plataforma y los drivers; las GPUs
 Apple M-series usan una dirección PCI sintética. Los nombres de vendor salen de
 la [tabla de IDs PCI](reference/pci-vendor-ids.md).

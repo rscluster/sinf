@@ -77,11 +77,13 @@ Unsupported targets are rejected at compile time with a clear error.
   frequency, partitions, disk health/SMART, mount options, I/O counters, routes,
   DNS, TCP/UDP sockets, wireless (WLAN), ARP/NDP neighbours, link carrier/drop
   counters, SMBIOS memory slots (including empty slots), PCIe link properties
-  and NUMA node, process priority/nice/affinity/I/O/open-file list, token
-  integrity level, token group SIDs, thread count and TCP extended statistics,
-  plus battery-class power supply details and ACPI thermal trip points. macOS
-  implements power supplies/batteries, temperature sensors, network link details
-  (`carrier`, drops, multicast, collisions), ARP/NDP neighbours, 64-bit
+  and NUMA node, process priority/nice/affinity/I/O/open-file list (per process
+  and batched), cached route/DNS lookups, names-only GPU enumeration through
+  DXGI, token integrity level, token group SIDs, thread count and TCP extended
+  statistics, plus battery-class power supply details and ACPI thermal trip
+  points. macOS implements power supplies/batteries, temperature sensors,
+  network link details (`carrier`, drops, multicast, collisions), ARP/NDP
+  neighbours, 64-bit
   `tasks()`/`thread_count()`, CPU identity (`vendor_id`, `model_name`, and on
   Intel Macs family/model/stepping/microcode) and hypervisor detection.
   Unsupported fields return basic values, empty collections or `None`. iOS,
@@ -89,3 +91,14 @@ Unsupported targets are rejected at compile time with a clear error.
 - **Process network usage** is TCP-only. Linux/Android read `TCP_INFO`; Windows
   uses TCP extended statistics, where byte collection normally requires
   administrator privileges. UDP and Unix socket traffic are not included.
+- **Windows-specific performance notes:** CPU usage uses
+  `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` deltas
+  rather than PDH; `Gpus::new()` and `Gpus::new_with_refreshed_names()` skip
+  the PDH GPU-engine query (created lazily by the first full `refresh()`);
+  `System::open_files_lists(&pids)` reads the handle table once for several
+  processes; `Process::thread_count()` is cheap while `Process::tasks()` scans
+  the system thread list per PID; `Networks::routes_cached()` and
+  `dns_servers_cached()` cache until the next refresh; `Components::refresh()`
+  and `System::cpu_details()` include WMI/power-scheme queries of a few
+  milliseconds, so a slower cadence is reasonable there. `Process::status()`
+  reports `Run` and `start_time()` is `0` for processes that cannot be opened.

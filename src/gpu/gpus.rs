@@ -16,10 +16,11 @@ impl Gpus {
 
     impl_new_with_refreshed_list!(Gpus, false);
 
-    /// Creates a [`Gpus`] with only PCI/vendor model names populated.
+    /// Creates a [`Gpus`] with only PCI/vendor model names populated: Linux and
+    /// Android skip NVML/Vulkan, Windows enumerates DXGI without the PDH query.
     pub fn new_with_refreshed_names() -> Result<Self, crate::Error> {
         cfg_select! {
-            any(target_os = "linux", target_os = "android") => {
+            any(target_os = "linux", target_os = "android", target_os = "windows") => {
                 Ok(Self {
                     inner: GpusInner::new_with_names()?,
                 })

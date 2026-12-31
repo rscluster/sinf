@@ -23,4 +23,7 @@ for gpu in &gpus {
 GPU support depends on the platform and on the available drivers. Apple
 M-series GPUs report a synthetic PCI address. `Gpus::new_with_refreshed_names()`
 loads vendor/model names from PCI IDs without usage or memory detail; on Linux
-and Android it skips NVML/Vulkan initialization.
+and Android it skips NVML/Vulkan initialization, and on Windows it enumerates
+DXGI adapters without creating the PDH GPU-engine query. On Windows that query
+is created lazily by the first full `refresh()` (or `new_with_refreshed_list()`),
+never by `new()` or the names-only constructor.

@@ -67,6 +67,9 @@ a platform, kernel interface or permission does not expose a value, the field is
 | Network link details (`NetworkData`) | `duplex`, `carrier`, `carrier_changes`, dropped/multicast/collision and FIFO error counters from `/sys/class/net`; existing link speeds | Existing speed/state/traffic fields plus `carrier` and dropped counters (`InDiscards`/`OutDiscards`) from `MIB_IF_ROW2`; `duplex`, `carrier_changes`, multicast, collision and FIFO counters remain `None`/`0` | `carrier` from `IFF_RUNNING`; `rx_dropped` (`ifi_iqdrops`), `tx_dropped` (`ifmd_snd_drops`), multicast and collision counters from `if_data64`; `duplex` and `carrier_changes` are `None`, FIFO errors are `0` | Existing backend fields; the new counters are `None`/`0` |
 | Neighbours (`Networks::neighbors`) | IPv4/IPv6 neighbour table through netlink `RTM_GETNEIGH`, with an IPv4 `/proc/net/arp` fallback | IPv4/IPv6 neighbour table through `GetIpNetTable2` with state, MAC, interface alias and router flag | IPv4/IPv6 ARP/NDP entries through `NET_RT_FLAGS`/`RTF_LLINFO`; resolved entries map to `Reachable`, entries without a MAC to `Incomplete`, and the router flag comes from `RTF_ROUTER` | Empty |
 | Process details (`Process`) | `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`, `cgroup_path` and `cgroup` from `/proc/<pid>` | `supplementary_groups` from process token group SIDs and `thread_count` from Toolhelp snapshots; `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, OOM scores, `cgroup_path` and `cgroup` are `None` | `thread_count` from `proc_taskinfo.pti_threadnum`; `tasks()` returns the 64-bit thread IDs reported by `PROC_PIDLISTTHREADS`; `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, OOM scores, `supplementary_groups`, `cgroup_path` and `cgroup` are `None` | `None` |
+| Open files (`Process::open_files_list`, `System::open_files_lists`) | `/proc/<pid>/fd` links per process; the batch method loops over the given PIDs | System handle table enumerated per process; the batch method reads it once for all requested PIDs and omits processes it cannot open | `None` / empty map | `None` / empty map |
+| GPU names-only (`Gpus::new_with_refreshed_names`) | PCI display devices and `pci.ids` names without NVML/Vulkan; usage and memory are `None` | DXGI adapters filtered by PCI address without creating the PDH GPU-engine query; usage and memory are `None` | Falls back to `new_with_refreshed_list()` | Falls back to `new_with_refreshed_list()` |
+| Cached network details (`Networks::routes_cached`, `dns_servers_cached`) | Same as `routes()` / `dns_servers()` (live queries) | First result after each `refresh()` is cached | Same as `routes()` / `dns_servers()` (empty) | Same as `routes()` / `dns_servers()` (empty) |
 | Cgroup details (`System::cgroup_details`, `Process::cgroup`) | Cgroup v2 complete (controllers, memory, CPU, pids, I/O, pressure); cgroup v1 best effort for memory, CPU and pids; v1 I/O accounting is not parsed | `None` | `None` | `None` |
 | Inventory extras | SMBIOS memory slots with `is_populated`, PCIe current/max link speed and width, NUMA node, IOMMU group, CPU vendor/model/family/stepping/microcode | SMBIOS memory slots with `is_populated`; PCIe current/max link speed and width and NUMA node from SetupAPI device properties when exposed; CPU vendor/model/family/stepping/microcode; IOMMU group is `None` | CPU vendor/model from `Cpu`/sysctl and family/model/stepping/microcode via sysctl when exposed (Intel Macs); SMBIOS, PCIe, NUMA and IOMMU are absent | `hardware` module returns `Error::Unsupported` or basic values |
 | Virtualization (`System::virtualization`) | Best-effort hypervisor detection from DMI strings and container detection from marker files and cgroup paths; no external commands, daemons or sockets | Best-effort hypervisor detection from firmware/registry strings and the CPUID hypervisor signature; container detection from well-known environment markers; no external commands, daemons or sockets | Hypervisor from `sysctl kern.hv_vmm_present` (`Virtual machine`); container detection is `None` | `None` fields |
@@ -74,6 +77,28 @@ a platform, kernel interface or permission does not expose a value, the field is
 Autonegotiation is deliberately not reported: Linux `/sys/class/net` does not
 expose it and this library does not issue ethtool ioctls. PWM sensor values are
 read-only; the library never writes to hwmon or power-supply controls.
+
+Windows-specific notes (unreleased):
+
+- CPU usage is sampled from
+  `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` per-processor
+  deltas instead of PDH counters, so no PDH query is created; the first usage
+  refresh records the baseline.
+- `Gpus::new()` and `Gpus::new_with_refreshed_names()` do not create the PDH
+  GPU-engine query. The names-only constructor lists DXGI adapters without
+  memory or usage detail; the first full `refresh()` creates the query lazily.
+- `Process::open_files_list()` walks the system-wide handle table per call;
+  `System::open_files_lists(&pids)` reads it once for several processes.
+- `Process::tasks()` scans the system thread list per PID and is slow;
+  `Process::thread_count()` reads the Toolhelp process entry and is cheap.
+- `Process::status()` reports `Run` for every process and `start_time()` is `0`
+  when the process cannot be opened.
+- `Networks::routes_cached()` and `Networks::dns_servers_cached()` cache the
+  first result after each `refresh()` (`dns_servers()` costs a few
+  milliseconds per call there).
+- `Components::refresh()` re-probes the ACPI thermal zone through WMI (~ms)
+  even with an empty list, and `System::cpu_details()` includes the power
+  scheme, frequency and WMI thermal-zone queries (about 10 ms per call).
 
 ## Documentation
 

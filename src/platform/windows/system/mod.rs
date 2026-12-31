@@ -29,7 +29,6 @@ pub(crate) struct SystemInner {
     swap_total: u64,
     swap_used: u64,
     cpus: CpusWrapper,
-    query: Option<Query>,
     #[cfg(feature = "gpu")]
     pub(crate) gpu_query: Option<Query>,
 }

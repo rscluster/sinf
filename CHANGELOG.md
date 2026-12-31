@@ -1,5 +1,38 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `System::open_files_lists(&pids)`: batch open-file query for several
+  processes. Windows reads the system handle table once and resolves each
+  requested process's disk handles (omitting processes it cannot open); Linux
+  and Android delegate to `Process::open_files_list` per PID; other platforms
+  return an empty map.
+- `Networks::routes_cached()` and `Networks::dns_servers_cached()`: cache the
+  first result after each `refresh()`. Windows uses the cache to avoid
+  repeating the routing/DNS queries (`dns_servers()` costs a few milliseconds
+  per call there); other platforms behave like `routes()`/`dns_servers()`.
+- Documented Windows-specific notes in README, `docs/en|es/features.md`,
+  `docs/en|es/api.md` and the GPU snippets: per-processor CPU times, cheap
+  `thread_count()` vs slow `tasks()`, `Process::status()` always `Run`,
+  `start_time()` 0 when the process cannot be opened, and the WMI/power-scheme
+  costs of `Components::refresh()` and `System::cpu_details()`.
+
+### Changed
+
+- Windows CPU usage is sampled from
+  `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` deltas
+  instead of PDH `% Idle Time` counters, removing the ~650 ms one-time PDH
+  initialization for CPU usage. The first usage refresh records the baseline;
+  values stay `0..=100` per core and globally. The public API is unchanged and
+  the PDH `Query` remains for per-process GPU usage.
+- Windows GPU enumeration creates the PDH GPU-engine query lazily on the first
+  full `refresh()`. `Gpus::new()` no longer touches PDH, and
+  `Gpus::new_with_refreshed_names()` now lists DXGI adapters without memory or
+  usage detail (matching its documented contract and the Linux/Android
+  names-only path) instead of falling back to the full list.
+
 ## [v0.1.3] - 2026-12-26
 
 ### Added
@@ -229,6 +262,7 @@ All notable changes to this project will be documented in this file.
   README and English/Spanish usage, API and features guides, and noted the
   `apple-sandbox` behavior on macOS.
 
+[Unreleased]: https://github.com/rscluster/sinf/compare/v0.1.3...HEAD
 [v0.1.3]: https://github.com/rscluster/sinf/compare/v0.1.2...v0.1.3
 [v0.1.2]: https://github.com/rscluster/sinf/compare/v0.1.1...v0.1.2
 [v0.1.1]: https://github.com/rscluster/sinf/compare/v0.1.0...v0.1.1
