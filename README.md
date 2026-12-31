@@ -78,7 +78,7 @@ Autonegotiation is deliberately not reported: Linux `/sys/class/net` does not
 expose it and this library does not issue ethtool ioctls. PWM sensor values are
 read-only; the library never writes to hwmon or power-supply controls.
 
-Windows-specific notes (unreleased):
+Windows-specific notes:
 
 - CPU usage is sampled from
   `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` per-processor
@@ -120,7 +120,7 @@ The rustdoc API is available at <https://docs.rs/sinf>.
 
 ```toml
 [dependencies]
-sinf = "0.1.3"
+sinf = "0.1.4"
 ```
 
 Default features: `system`, `disk`, `component`, `gpu`, `network`, `user`, `hardware`.

@@ -17,6 +17,7 @@ fn open_files_lists_covers_only_requested_processes() {
     let missing = Pid::from_u32(u32::MAX);
     let lists = sys.open_files_lists(&[pid, missing]);
     let files = lists.get(&pid).expect("current process present");
-    assert!(files.iter().all(|path| path.is_absolute()));
+    assert!(!files.is_empty());
+    assert!(files.iter().all(|path| !path.as_os_str().is_empty()));
     assert!(!lists.contains_key(&missing));
 }

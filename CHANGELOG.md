@@ -1,13 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [v0.1.4] - 2026-12-31
 
 ### Added
 
 - `CpuRefreshKind::min_interval()`, `with_min_interval(Duration)` and
-  `without_min_interval()`: opt-in override of the Linux/Android CPU usage
-  minimum update interval (`Duration::ZERO` forces an update). The default
-  remains `MINIMUM_CPU_UPDATE_INTERVAL`; other backends keep their default.
+  `without_min_interval()`: opt-in override of the Linux/Android/macOS CPU
+  usage minimum update interval (`Duration::ZERO` forces an update). The
+  default remains `MINIMUM_CPU_UPDATE_INTERVAL`; other backends keep their
+  default.
 - `System::process_network_usages(&pids)`: batch form of
   `Process::network_usage`. Linux/Android dump the TCP socket table once for
   all requested PIDs; other backends fall back to per-process queries.
@@ -46,6 +47,11 @@
   order.
 - Linux `System::cpu_details()` reads `/proc/cpuinfo` once for both CPU
   identity and feature flags.
+- macOS process refresh skips argument/thread syscalls when the refresh kind
+  does not request them and reads `KERN_PROCARGS2` with a single sysctl (with
+  large-buffer fallback). `CpuRefreshKind::min_interval` is honored on macOS
+  for CPU and process sampling; macOS hardware-specific loaders honor
+  `HardwareRefreshKind` and avoid redundant sensor serial reads.
 - Windows CPU usage is sampled from
   `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` deltas
   instead of PDH `% Idle Time` counters, removing the ~650 ms one-time PDH
@@ -287,7 +293,7 @@ All notable changes to this project will be documented in this file.
   README and English/Spanish usage, API and features guides, and noted the
   `apple-sandbox` behavior on macOS.
 
-[Unreleased]: https://github.com/rscluster/sinf/compare/v0.1.3...HEAD
+[v0.1.4]: https://github.com/rscluster/sinf/compare/v0.1.3...v0.1.4
 [v0.1.3]: https://github.com/rscluster/sinf/compare/v0.1.2...v0.1.3
 [v0.1.2]: https://github.com/rscluster/sinf/compare/v0.1.1...v0.1.2
 [v0.1.1]: https://github.com/rscluster/sinf/compare/v0.1.0...v0.1.1
