@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::ComponentInner;
@@ -36,6 +36,24 @@ where
 pub(super) fn get_temperature_from_file(file: &Path) -> Option<f32> {
     let temp = read_number_from_file(file);
     convert_temp_celsius(temp)
+}
+
+/// Reads a temperature from an already open sysfs file, rewinding it first.
+pub(super) fn read_temperature_from_open(file: &mut File) -> Option<f32> {
+    let mut reader = [0u8; 32];
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let n = file.read(&mut reader).ok()?;
+    let number = std::str::from_utf8(&reader[..n]).ok()?.trim();
+    let temp = number.parse::<i32>().ok()?;
+    convert_temp_celsius(Some(temp))
+}
+
+fn read_temperature_and_open(file: &Path) -> (Option<f32>, Option<File>) {
+    let Some(mut handle) = File::open(file).ok() else {
+        return (None, None);
+    };
+    let temp = read_temperature_from_open(&mut handle);
+    (temp, Some(handle))
 }
 
 /// Takes a raw temperature in millidegrees Celsius and converts it to Celsius.
@@ -91,8 +109,9 @@ pub(super) fn fill_component(
                 read_number_from_file::<u8>(&hwmon_file).map(ThermalSensorType::from)
         }
         "input" => {
-            let temperature = get_temperature_from_file(&hwmon_file);
+            let (temperature, handle) = read_temperature_and_open(&hwmon_file);
             component.input_file = Some(hwmon_file);
+            component.input_handle = handle;
             component.temperature = temperature;
             // Try to get the maximum from `highest`; otherwise, use the current temperature.
             if component.max.is_none() {
@@ -101,8 +120,10 @@ pub(super) fn fill_component(
         }
         "label" => component.label = get_file_line(&hwmon_file, 10).unwrap_or_default(),
         "highest" => {
-            component.max = get_temperature_from_file(&hwmon_file).or(component.temperature);
+            let (temperature, handle) = read_temperature_and_open(&hwmon_file);
+            component.max = temperature.or(component.temperature);
             component.highest_file = Some(hwmon_file);
+            component.highest_handle = handle;
         }
         // "max" => component.threshold_max = get_temperature_from_file(&hwmon_file), "min" => component.threshold_min = get_temperature_from_file(&hwmon_file),
         "crit" => component.threshold_critical = get_temperature_from_file(&hwmon_file),

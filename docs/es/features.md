@@ -43,7 +43,7 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
 
 ## Notas por plataforma
 
-- **Instantáneas selectivas**: `Hardware::new_with_specifics(HardwareRefreshKind)` carga solo las secciones de inventario seleccionadas; `Networks::new_with_refreshed_addresses()` devuelve nombres de interfaz, MACs y redes IP; `Gpus::new_with_refreshed_names()` devuelve nombres de vendor/modelo. Linux y Android usan las rutas optimizadas; otros backends caen a los constructores completos.
+- **Instantáneas selectivas**: `Hardware::new_with_specifics(HardwareRefreshKind)` carga solo las secciones de inventario seleccionadas; `Networks::new_with_refreshed_addresses()` devuelve nombres de interfaz, MACs y redes IP; `Gpus::new_with_refreshed_names()` devuelve nombres de vendor/modelo; `Gpus::new_with_refreshed_list_without_vulkan()` añade datos sysfs de AMD y NVML de NVIDIA sin cargar Vulkan. `Components::refresh_temperatures()` actualiza temperaturas sin reescanear sysfs y `System::process_network_usages(&pids)` agrupa consultas TCP. Linux y Android usan las rutas optimizadas, macOS respeta los loaders selectivos de hardware y otros backends caen a los constructores completos.
 - **Contenedores Linux y WSL** pueden no exponer los dispositivos
   `hwmon`/`thermal` del host; los componentes pueden quedar vacíos o no
   coincidir con el host.
@@ -81,11 +81,12 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
   energía, particiones, salud/SMART, opciones de montaje, contadores de I/O,
   rutas, DNS, sockets TCP/UDP, wireless (WLAN), vecinos ARP/NDP,
   carrier/descartes de enlace, ranuras de memoria SMBIOS (incluidas vacías),
-  propiedades de enlace PCIe y nodo NUMA, prioridad/nice/afinidad/I/O/lista de
-  ficheros abiertos de procesos, nivel de integridad del token, SID de grupos
-  del token, número de hilos y estadísticas extendidas TCP, además de detalles
-  de suministro de batería y puntos de disparo térmico ACPI. macOS implementa
-  suministros/baterías, sensores de temperatura, detalles de enlace de red
+  propiedades de enlace PCIe y nodo NUMA, prioridad/nice/afinidad/I/O/lista y
+  lote de ficheros abiertos de procesos, rutas/DNS cacheados, enumeración de
+  GPUs solo por nombres mediante DXGI, nivel de integridad del token, SID de
+  grupos del token, número de hilos y estadísticas extendidas TCP, además de
+  detalles de suministro de batería y puntos de disparo térmico ACPI. macOS
+  implementa suministros/baterías, sensores de temperatura, detalles de enlace de red
   (`carrier`, descartes, multicast, colisiones), vecinos ARP/NDP,
   `tasks()`/`thread_count()` con IDs de 64 bits, identidad de CPU (`vendor_id`,
   `model_name` y en Macs Intel familia/modelo/stepping/microcódigo) y detección
@@ -95,3 +96,15 @@ Los objetivos no soportados se rechazan en tiempo de compilación con un error c
   Windows usa estadísticas extendidas TCP, donde la recolección de bytes
   normalmente requiere privilegios de administrador. No incluye tráfico UDP ni
   de sockets Unix.
+- **Notas de rendimiento específicas de Windows:** el uso de CPU usa deltas de
+  `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` en lugar de
+  PDH; `Gpus::new()` y `Gpus::new_with_refreshed_names()` no crean la consulta
+  PDH de GPU Engine (se crea de forma perezosa en el primer `refresh()`
+  completo); `System::open_files_lists(&pids)` lee la tabla de handles una vez
+  para varios procesos; `Process::thread_count()` es barato mientras
+  `Process::tasks()` recorre la lista de hilos del sistema por PID;
+  `Networks::routes_cached()` y `dns_servers_cached()` cachean hasta el
+  siguiente refresco; `Components::refresh()` y `System::cpu_details()`
+  incluyen consultas WMI/plan de energía de unos milisegundos, así que allí es
+  razonable una cadencia más lenta. `Process::status()` informa `Run` y
+  `start_time()` es `0` para procesos que no se pueden abrir.

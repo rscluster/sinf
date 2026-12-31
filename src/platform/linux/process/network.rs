@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use crate::ProcessNetwork;
 use crate::sys::ffi::netlink::{NLM_F_DUMP, NLM_F_REQUEST, Netlink, attributes};
+use crate::{Pid, Process, ProcessNetwork};
 
 use super::ProcessInner;
 
@@ -75,14 +75,57 @@ impl ProcessInner {
         if let Some(sockets6) = tcp_sockets(&mut netlink, AF_INET6) {
             sockets.extend(sockets6);
         }
-        let mut usage = ProcessNetwork::default();
-        for inode in inodes {
-            if let Some((received, transmitted)) = sockets.get(&inode) {
-                usage.received_bytes = usage.received_bytes.saturating_add(*received);
-                usage.transmitted_bytes = usage.transmitted_bytes.saturating_add(*transmitted);
-                usage.tcp_sockets += 1;
-            }
-        }
-        Some(usage)
+        Some(usage_from_sockets(&inodes, &sockets))
     }
+}
+
+fn usage_from_sockets(inodes: &[u64], sockets: &HashMap<u64, (u64, u64)>) -> ProcessNetwork {
+    let mut usage = ProcessNetwork::default();
+    for inode in inodes {
+        if let Some((received, transmitted)) = sockets.get(inode) {
+            usage.received_bytes = usage.received_bytes.saturating_add(*received);
+            usage.transmitted_bytes = usage.transmitted_bytes.saturating_add(*transmitted);
+            usage.tcp_sockets += 1;
+        }
+    }
+    usage
+}
+
+/// Batch form of `Process::network_usage`: dumps the TCP socket table once
+/// for all requested processes.
+pub(crate) fn network_usages(
+    processes: &HashMap<Pid, Process>,
+    pids: &[Pid],
+) -> HashMap<Pid, ProcessNetwork> {
+    let mut result = HashMap::new();
+    let mut pending: Vec<(Pid, Vec<u64>)> = Vec::new();
+    for &pid in pids {
+        let Some(process) = processes.get(&pid) else {
+            continue;
+        };
+        let Some(inodes) = process.inner.socket_inodes() else {
+            continue;
+        };
+        if inodes.is_empty() {
+            result.insert(pid, ProcessNetwork::default());
+        } else {
+            pending.push((pid, inodes));
+        }
+    }
+    if pending.is_empty() {
+        return result;
+    }
+    let Some(mut netlink) = Netlink::open(NETLINK_SOCK_DIAG) else {
+        return result;
+    };
+    let Some(mut sockets) = tcp_sockets(&mut netlink, AF_INET) else {
+        return result;
+    };
+    if let Some(sockets6) = tcp_sockets(&mut netlink, AF_INET6) {
+        sockets.extend(sockets6);
+    }
+    for (pid, inodes) in pending {
+        result.insert(pid, usage_from_sockets(&inodes, &sockets));
+    }
+    result
 }

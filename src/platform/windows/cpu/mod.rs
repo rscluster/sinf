@@ -3,7 +3,9 @@ mod topology;
 use crate::{Cpu, CpuRefreshKind, LoadAvg};
 
 pub(crate) use self::topology::{get_physical_core_count, init_cpus};
-pub(crate) use crate::sys::ffi::cpu::{Query, get_frequencies};
+#[cfg(feature = "gpu")]
+pub(crate) use crate::sys::ffi::cpu::Query;
+pub(crate) use crate::sys::ffi::cpu::get_frequencies;
 
 pub(crate) fn get_load_average() -> Result<LoadAvg, crate::Error> {
     Err(crate::Error::Unsupported)
@@ -12,16 +14,15 @@ pub(crate) fn get_load_average() -> Result<LoadAvg, crate::Error> {
 pub(crate) struct CpusWrapper {
     pub(crate) global: CpuUsage,
     cpus: Vec<Cpu>,
+    times: Option<Vec<(i64, i64)>>,
 }
 
 impl CpusWrapper {
     pub fn new() -> Self {
         Self {
-            global: CpuUsage {
-                percent: 0f32,
-                key_used: None,
-            },
+            global: CpuUsage { percent: 0f32 },
             cpus: Vec::new(),
+            times: None,
         }
     }
 
@@ -56,11 +57,51 @@ impl CpusWrapper {
             cpu.inner.set_frequency(frequency);
         }
     }
+
+    /// Samples per-processor time deltas without PDH: the first call sets the
+    /// baseline, later calls publish per-core and global usage.
+    pub(crate) fn refresh_usage(&mut self, refresh_kind: CpuRefreshKind) {
+        let Some(now) = crate::sys::ffi::cpu_times::processor_times() else {
+            sinf_debug!("processor times unavailable");
+            return;
+        };
+        let Some(previous) = self.times.replace(now) else {
+            return;
+        };
+        let Some(now) = self.times.as_ref() else {
+            return;
+        };
+        if previous.len() != now.len() {
+            return;
+        }
+
+        let mut per_cpu = Vec::with_capacity(now.len());
+        let (mut total_idle, mut total_time) = (0i64, 0i64);
+        for (&(idle, total), &(old_idle, old_total)) in now.iter().zip(previous.iter()) {
+            let delta_idle = idle.saturating_sub(old_idle);
+            let delta_total = total.saturating_sub(old_total);
+            per_cpu.push(usage_percent(delta_idle, delta_total));
+            total_idle += delta_idle;
+            total_time += delta_total;
+        }
+        for (cpu, usage) in self.iter_mut(refresh_kind).zip(per_cpu) {
+            cpu.inner.set_cpu_usage(usage);
+        }
+        self.global
+            .set_cpu_usage(usage_percent(total_idle, total_time));
+    }
+}
+
+fn usage_percent(delta_idle: i64, delta_total: i64) -> f32 {
+    if delta_total <= 0 {
+        return 0.0;
+    }
+    let busy = (delta_total - delta_idle.max(0)).max(0) as f64;
+    (busy / delta_total as f64 * 100.0).clamp(0.0, 100.0) as f32
 }
 
 pub(crate) struct CpuUsage {
     percent: f32,
-    pub(crate) key_used: Option<KeyHandler>,
 }
 
 impl CpuUsage {
@@ -106,10 +147,7 @@ impl CpuInner {
     ) -> Self {
         Self {
             name,
-            usage: CpuUsage {
-                percent: 0f32,
-                key_used: None,
-            },
+            usage: CpuUsage { percent: 0f32 },
             vendor_id,
             brand,
             frequency,
@@ -125,17 +163,32 @@ impl CpuInner {
     }
 }
 
-#[inline]
-pub(crate) fn get_key_used(p: &mut Cpu) -> &mut Option<KeyHandler> {
-    &mut p.inner.usage.key_used
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-pub(crate) struct KeyHandler {
-    pub unique_id: String,
-}
+    #[test]
+    fn usage_percent_bounds() {
+        assert_eq!(usage_percent(100, 100), 0.0);
+        assert_eq!(usage_percent(0, 100), 100.0);
+        assert_eq!(usage_percent(0, 0), 0.0);
+        assert_eq!(usage_percent(150, 100), 0.0);
+    }
 
-impl KeyHandler {
-    pub fn new(unique_id: String) -> Self {
-        Self { unique_id }
+    #[test]
+    fn usage_refresh_publishes_bounded_deltas() {
+        let mut wrapper = CpusWrapper::new();
+        let kind = CpuRefreshKind::everything();
+        wrapper.refresh_usage(kind);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        wrapper.refresh_usage(kind);
+        assert!(!wrapper.cpus().is_empty());
+        assert!(
+            wrapper
+                .cpus()
+                .iter()
+                .all(|cpu| (0.0..=100.0).contains(&cpu.usage()))
+        );
+        assert!((0.0..=100.0).contains(&wrapper.global_cpu_usage()));
     }
 }

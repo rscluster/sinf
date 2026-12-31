@@ -1,8 +1,12 @@
+#[cfg(feature = "gpu")]
 use std::collections::HashMap;
 use std::io::Error;
 use std::mem;
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HANDLE};
+use windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+#[cfg(feature = "gpu")]
+use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE};
+#[cfg(feature = "gpu")]
 use windows::Win32::System::Performance::{
     PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PERF_DETAIL_NOVICE,
     PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhEnumObjectsW,
@@ -15,6 +19,7 @@ use windows::Win32::System::SystemInformation::{
     GetLogicalProcessorInformationEx, GetSystemInfo, RelationAll, RelationProcessorCore,
     SYSTEM_INFO, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
 };
+#[cfg(feature = "gpu")]
 use windows::core::PCWSTR;
 
 #[cfg(all(not(target_arch = "x86_64"), not(target_arch = "x86")))]
@@ -588,6 +593,7 @@ pub(crate) fn physical_core_count() -> Option<usize> {
     }
 }
 
+#[cfg(feature = "gpu")]
 struct Counter {
     /// Reference count for this counter.
     count: usize,
@@ -595,9 +601,12 @@ struct Counter {
     key: PDH_HCOUNTER,
 }
 
+#[cfg(feature = "gpu")]
 unsafe impl Send for Counter {}
+#[cfg(feature = "gpu")]
 unsafe impl Sync for Counter {}
 
+#[cfg(feature = "gpu")]
 impl Drop for Counter {
     fn drop(&mut self) {
         unsafe {
@@ -606,6 +615,7 @@ impl Drop for Counter {
     }
 }
 
+#[cfg(feature = "gpu")]
 struct InternalQuery {
     query: PDH_HQUERY,
     event: HANDLE,
@@ -613,9 +623,12 @@ struct InternalQuery {
     data: HashMap<String, Counter>,
 }
 
+#[cfg(feature = "gpu")]
 unsafe impl Send for InternalQuery {}
+#[cfg(feature = "gpu")]
 unsafe impl Sync for InternalQuery {}
 
+#[cfg(feature = "gpu")]
 impl Drop for InternalQuery {
     fn drop(&mut self) {
         unsafe {
@@ -633,10 +646,12 @@ impl Drop for InternalQuery {
     }
 }
 
+#[cfg(feature = "gpu")]
 pub(crate) struct Query {
     internal: InternalQuery,
 }
 
+#[cfg(feature = "gpu")]
 impl Query {
     pub fn new(force_reload: bool) -> Option<Query> {
         let mut query = PDH_HQUERY::default();

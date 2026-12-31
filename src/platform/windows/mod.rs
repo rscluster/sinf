@@ -27,6 +27,7 @@ cfg_select! {
         pub(crate) mod system;
 
         pub(crate) use self::cpu::CpuInner;
+        pub(crate) use self::ffi::handles::open_files_for_pids as open_files_lists;
         pub(crate) use self::motherboard::MotherboardInner;
         pub(crate) use self::process::ProcessInner;
         pub(crate) use self::product::ProductInner;

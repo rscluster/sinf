@@ -12,7 +12,6 @@ use crate::sys::system::SystemInfo;
 use crate::sys::utils::{read_file_into, read_path_into};
 use crate::{
     Gid, Pid, Process, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, ThreadKind, Uid,
-    UpdateKind,
 };
 
 use super::inner::{set_time, update_process_disk_activity};
@@ -218,17 +217,23 @@ pub(super) fn get_proc_and_tasks(
     let mut parent_pid = None;
     let mut is_thread = false;
 
-    let (ids, tgid) = match get_uid_and_gid_and_tgid(&path, buffers) {
-        Some((ids, tgid)) => (Some(ids), Some(tgid)),
-        None => (None, None),
+    // `/proc` top-level entries are thread-group leaders; only explicit PID
+    // refreshes can name a task, so status is only read there for task
+    // detection. User/group IDs are read lazily when a process actually needs
+    // them (new process or `UpdateKind::Always`).
+    let (ids, tgid) = if matches!(processes_to_update, ProcessesToUpdate::Some(_)) {
+        match get_uid_and_gid_and_tgid(&path, buffers) {
+            Some((ids, tgid)) => (Some(ids), Some(tgid)),
+            None => (None, None),
+        }
+    } else {
+        (None, None)
     };
     let is_a_task = tgid.is_some_and(|tgid| tgid != pid);
     // Threads have no meaningful tasks, so `procs` and `tasks` are not fetched.
     let (mut procs, tasks) = if refresh_kind.tasks() && !is_a_task {
         let update_processes_list = processes_to_update == ProcessesToUpdate::All;
-        // The `status` file provides user information and the tgid.
-        let retrieve_ids = update_processes_list && refresh_kind.user() != UpdateKind::Never;
-        let mut procs = get_proc_tasks(&path, pid, retrieve_ids, buffers);
+        let mut procs = get_proc_tasks(&path, pid);
         let tasks = procs.iter().map(|ProcAndTasks { pid, .. }| *pid).collect();
 
         if !update_processes_list {
@@ -262,12 +267,7 @@ pub(super) fn to_c_string(path: PathBuf) -> CString {
     CString::new(path.into_os_string().into_vec()).unwrap_or_default()
 }
 
-pub(super) fn get_proc_tasks(
-    path: &Path,
-    parent_pid: Pid,
-    retrieve_ids: bool,
-    buffers: &mut ProcessBuffers,
-) -> Vec<ProcAndTasks> {
+pub(super) fn get_proc_tasks(path: &Path, parent_pid: Pid) -> Vec<ProcAndTasks> {
     let task_path = path.join("task");
 
     read_dir(&task_path)
@@ -277,20 +277,13 @@ pub(super) fn get_proc_tasks(
                 .filter_map(filter_pid_entries)
                 // Tasks list their own PID in the task folder, so it must be filtered out.
                 .filter(|(_, pid)| *pid != parent_pid)
-                .map(|(path, pid)| {
-                    let ids = if retrieve_ids {
-                        get_uid_and_gid_and_tgid(&path, buffers).map(|(ids, _)| ids)
-                    } else {
-                        None
-                    };
-                    ProcAndTasks {
-                        pid,
-                        is_thread: true,
-                        path: to_c_string(path),
-                        parent_pid: Some(parent_pid),
-                        tasks: None,
-                        ids,
-                    }
+                .map(|(path, pid)| ProcAndTasks {
+                    pid,
+                    is_thread: true,
+                    path: to_c_string(path),
+                    parent_pid: Some(parent_pid),
+                    tasks: None,
+                    ids: None,
                 })
                 .collect()
         })

@@ -59,7 +59,7 @@ Los módulos de plataforma son jerárquicos y se dividen por responsabilidad:
   `inner`), `gpu/`, `hardware/`, `network/` (`details`, `table`), `process/`
   (`extra`, `tasks`), `system/` (`cpu_details`, `memory_details`), `users/`,
   más el módulo `parallel` exclusivo de Windows; bindings Win32/COM/WMI/SMBIOS
-  en `ffi/{component,cpu,disk,disk_details,gpu,handle,handles,network,network_details,power,process,sid,system,tcp_stats,user,wireless}.rs`
+  en `ffi/{component,cpu,cpu_times,disk,disk_details,gpu,handle,handles,network,network_details,power,process,sid,system,tcp_stats,user,wireless}.rs`
   y `ffi/smbios/`.
 - `network_data/`: contadores y snapshots de interfaz compartidos por todos los backends.
 - `gpu/vendor/`: lookup y rangos en `ids/` (`below_1000`, `range_*`).
@@ -85,7 +85,8 @@ en `docs/snippets/`; arquitectura, estructura y API en `docs/en/` y `docs/es/`.
 | Wrappers de red Unix | `src/platform/unix/ffi/network.rs` |
 | Wrappers de red Windows | `src/platform/windows/ffi/{network,network_details,wireless}.rs` |
 | Wrappers de disco Windows | `src/platform/windows/ffi/{disk,disk_details}.rs` |
-| Handles / TCP stats / energía Windows | `src/platform/windows/ffi/{handles,tcp_stats,power}.rs` |
+| Tiempos de CPU / handles / TCP stats / energía Windows | `src/platform/windows/ffi/{cpu_times,handles,tcp_stats,power}.rs` |
+| Consulta por lote de ficheros abiertos | `src/system/open_files.rs` |
 | Inventario hardware Windows | `src/platform/windows/hardware/` |
 | Helper paralelo Windows | `src/platform/windows/parallel.rs` |
 | Bindings FFI Apple/BSD | `src/platform/<os>/ffi/` |

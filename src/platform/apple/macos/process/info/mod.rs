@@ -60,6 +60,16 @@ pub(super) fn get_process_infos(
     process: &mut ProcessInner,
     refresh_kind: ProcessRefreshKind,
 ) -> bool {
+    let exe_needs_update = refresh_kind.exe().needs_update(|| process.exe.is_none());
+    let environ_needs_update = refresh_kind
+        .environ()
+        .needs_update(|| process.environ.is_empty());
+    let cmd_needs_update = refresh_kind.cmd().needs_update(|| process.cmd.is_empty());
+    // Skip the expensive KERN_PROCARGS2 read when name, cmd, environ and exe are current.
+    if !process.name.is_empty() && !exe_needs_update && !environ_needs_update && !cmd_needs_update {
+        return true;
+    }
+
     // Layout of the `sysctl` KERN_PROCARGS2 buffer.
     let Some(proc_args) = ffi::process_args(process.pid.as_pid_t()) else {
         sinf_debug!(
@@ -86,14 +96,10 @@ pub(super) fn get_process_infos(
             .clone_into(&mut process.name);
     }
 
-    if refresh_kind.exe().needs_update(|| process.exe.is_none()) {
+    if exe_needs_update {
         process.exe = Some(exe.to_owned());
     }
 
-    let environ_needs_update = refresh_kind
-        .environ()
-        .needs_update(|| process.environ.is_empty());
-    let cmd_needs_update = refresh_kind.cmd().needs_update(|| process.cmd.is_empty());
     if !environ_needs_update && !cmd_needs_update {
         // Nothing else to do.
         return true;

@@ -15,6 +15,7 @@ pub(crate) struct GpusInner {
     // The key is the vendor ID.
     device_map: HashMap<u32, Devices>,
     filled_device_map: bool,
+    no_vulkan: bool,
 }
 
 struct Devices {
@@ -83,6 +84,7 @@ impl GpusInner {
             device_map: HashMap::new(),
             vulkan_lib: None,
             filled_device_map: false,
+            no_vulkan: false,
         })
     }
 
@@ -97,7 +99,51 @@ impl GpusInner {
         }
     }
 
+    pub(crate) fn new_without_vulkan() -> Result<Self, crate::Error> {
+        let mut inner = Self::new()?;
+        inner.no_vulkan = true;
+        inner.refresh_without_vulkan();
+        for gpu in &mut inner.gpus {
+            gpu.inner.updated = false;
+        }
+        Ok(inner)
+    }
+
+    /// Rebuilds the named GPU list and adds AMD sysfs and NVIDIA NVML data
+    /// without loading the Vulkan library. Present GPUs are marked updated;
+    /// Vulkan-dependent GPUs keep their names with usage/memory unavailable.
+    fn refresh_without_vulkan(&mut self) {
+        let named = crate::platform::linux::gpu::names::named_gpus();
+        let mut old = std::mem::take(&mut self.gpus);
+        let mut next = Vec::with_capacity(named.len());
+        for mut gpu in named {
+            if let Some(pos) = old.iter().position(|old| old.inner.pci == gpu.inner.pci) {
+                let mut kept = old.swap_remove(pos);
+                kept.inner.updated = false;
+                gpu = kept;
+            }
+            next.push(gpu);
+        }
+        self.gpus = next;
+        let mut need_vulkan = Vec::new();
+        let mut need_nvidia = Vec::new();
+        self.get_non_nvidia_gpus(&mut need_vulkan, &mut need_nvidia);
+        if !need_nvidia.is_empty() {
+            self.nvm_lib = self::nvidia::NvmlLib::load();
+            if let Some(nvml) = &self.nvm_lib {
+                nvml.get_nvidia_gpus(&mut self.gpus);
+            }
+        }
+        for gpu in &mut self.gpus {
+            gpu.inner.updated = true;
+        }
+    }
+
     pub(crate) fn refresh(&mut self) {
+        if self.no_vulkan {
+            self.refresh_without_vulkan();
+            return;
+        }
         let mut need_vulkan = Vec::new();
         let mut need_nvidia = Vec::new();
         self.get_non_nvidia_gpus(&mut need_vulkan, &mut need_nvidia);

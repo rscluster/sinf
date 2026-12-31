@@ -1,5 +1,69 @@
 # Changelog
 
+## [v0.1.4] - 2026-12-31
+
+### Added
+
+- `CpuRefreshKind::min_interval()`, `with_min_interval(Duration)` and
+  `without_min_interval()`: opt-in override of the Linux/Android/macOS CPU
+  usage minimum update interval (`Duration::ZERO` forces an update). The
+  default remains `MINIMUM_CPU_UPDATE_INTERVAL`; other backends keep their
+  default.
+- `System::process_network_usages(&pids)`: batch form of
+  `Process::network_usage`. Linux/Android dump the TCP socket table once for
+  all requested PIDs; other backends fall back to per-process queries.
+- `Components::refresh_temperatures()`: refreshes only temperatures of already
+  listed components without rescanning sysfs. Linux/Android reuse open sysfs
+  handles and read folder metadata lazily during discovery.
+- `Gpus::new_with_refreshed_list_without_vulkan()`: Linux/Android GPU list
+  combining PCI/`pci.ids` names with AMD sysfs and NVIDIA NVML data without
+  loading Vulkan; Vulkan-dependent GPUs keep names with `None` usage/memory.
+  Its `refresh()` stays in no-Vulkan mode. Other backends fall back to the
+  full constructor.
+- `System::open_files_lists(&pids)`: batch open-file query for several
+  processes. Windows reads the system handle table once and resolves each
+  requested process's disk handles (omitting processes it cannot open); Linux
+  and Android delegate to `Process::open_files_list` per PID; other platforms
+  return an empty map.
+- `Networks::routes_cached()` and `Networks::dns_servers_cached()`: cache the
+  first result after each `refresh()`. Windows uses the cache to avoid
+  repeating the routing/DNS queries (`dns_servers()` costs a few milliseconds
+  per call there); other platforms behave like `routes()`/`dns_servers()`.
+- Documented Windows-specific notes in README, `docs/en|es/features.md`,
+  `docs/en|es/api.md` and the GPU snippets: per-processor CPU times, cheap
+  `thread_count()` vs slow `tasks()`, `Process::status()` always `Run`,
+  `start_time()` 0 when the process cannot be opened, and the WMI/power-scheme
+  costs of `Components::refresh()` and `System::cpu_details()`.
+
+### Changed
+
+- Linux process refresh no longer reads `/proc/<pid>/status` for every process
+  on every refresh: user/group IDs are read lazily via `openat` only when a
+  process needs them (`OnlyIfNotSet` for new processes or `Always`), while
+  explicit PID refreshes still use status for task detection. RSS/VSZ come from
+  the already-parsed `stat` fields instead of a separate `statm` open.
+- Linux `Networks::connections()` parses its five `/proc/net/*` sources with
+  allocation-free field parsing and concurrent reads while preserving source
+  order.
+- Linux `System::cpu_details()` reads `/proc/cpuinfo` once for both CPU
+  identity and feature flags.
+- macOS process refresh skips argument/thread syscalls when the refresh kind
+  does not request them and reads `KERN_PROCARGS2` with a single sysctl (with
+  large-buffer fallback). `CpuRefreshKind::min_interval` is honored on macOS
+  for CPU and process sampling; macOS hardware-specific loaders honor
+  `HardwareRefreshKind` and avoid redundant sensor serial reads.
+- Windows CPU usage is sampled from
+  `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` deltas
+  instead of PDH `% Idle Time` counters, removing the ~650 ms one-time PDH
+  initialization for CPU usage. The first usage refresh records the baseline;
+  values stay `0..=100` per core and globally. The public API is unchanged and
+  the PDH `Query` remains for per-process GPU usage.
+- Windows GPU enumeration creates the PDH GPU-engine query lazily on the first
+  full `refresh()`. `Gpus::new()` no longer touches PDH, and
+  `Gpus::new_with_refreshed_names()` now lists DXGI adapters without memory or
+  usage detail (matching its documented contract and the Linux/Android
+  names-only path) instead of falling back to the full list.
+
 ## [v0.1.3] - 2026-12-26
 
 ### Added
@@ -229,6 +293,7 @@ All notable changes to this project will be documented in this file.
   README and English/Spanish usage, API and features guides, and noted the
   `apple-sandbox` behavior on macOS.
 
+[v0.1.4]: https://github.com/rscluster/sinf/compare/v0.1.3...v0.1.4
 [v0.1.3]: https://github.com/rscluster/sinf/compare/v0.1.2...v0.1.3
 [v0.1.2]: https://github.com/rscluster/sinf/compare/v0.1.1...v0.1.2
 [v0.1.1]: https://github.com/rscluster/sinf/compare/v0.1.0...v0.1.1

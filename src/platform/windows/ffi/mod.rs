@@ -4,6 +4,8 @@ pub(crate) mod battery;
 pub(crate) mod component;
 #[cfg(feature = "system")]
 pub(crate) mod cpu;
+#[cfg(feature = "system")]
+pub(crate) mod cpu_times;
 #[cfg(feature = "disk")]
 pub(crate) mod disk;
 #[cfg(feature = "disk")]

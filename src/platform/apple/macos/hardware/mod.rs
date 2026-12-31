@@ -34,12 +34,17 @@ fn temperature_sensors() -> Vec<Sensor> {
     Vec::new()
 }
 
-pub(crate) fn load_specifics(_kind: HardwareRefreshKind) -> Result<Hardware, Error> {
-    load()
-}
-
-pub(crate) fn load() -> Result<Hardware, Error> {
-    let (batteries, power_supplies) = power::load();
+pub(crate) fn load_specifics(kind: HardwareRefreshKind) -> Result<Hardware, Error> {
+    let (batteries, power_supplies) = if kind.power_supplies() {
+        power::load()
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let sensors = if kind.sensors() {
+        temperature_sensors()
+    } else {
+        Vec::new()
+    };
     Ok(Hardware {
         bios: None,
         board: None,
@@ -50,8 +55,12 @@ pub(crate) fn load() -> Result<Hardware, Error> {
         usb_devices: Vec::new(),
         batteries,
         power_supplies,
-        sensors: temperature_sensors(),
+        sensors,
         displays: Vec::new(),
         storage_devices: Vec::new(),
     })
+}
+
+pub(crate) fn load() -> Result<Hardware, Error> {
+    load_specifics(HardwareRefreshKind::everything())
 }

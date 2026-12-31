@@ -148,45 +148,65 @@ pub(crate) fn pid_path(pid: libc::pid_t) -> Option<Vec<u8>> {
 /// Returns the raw `KERN_PROCARGS2` buffer (argc followed by the executable path, arguments and
 /// environment, as NUL-separated bytes).
 pub(crate) fn process_args(pid: libc::pid_t) -> Option<Vec<u8>> {
-    let mut mib = [libc::CTL_KERN as c_int, libc::KERN_PROCARGS2 as c_int, pid];
-    let mut arg_max = 0;
-
-    // SAFETY: `mib` is a valid sysctl MIB and each pointer refers to writable storage.
-    unsafe {
-        if libc::sysctl(
-            mib.as_mut_ptr(),
-            mib.len() as _,
-            ptr::null_mut(),
-            &mut arg_max,
-            ptr::null_mut(),
-            0,
-        ) == -1
-        {
-            return None;
-        }
-    }
-
+    const ARGS_GUESS: usize = 16 * 1024;
     const MAX_ARGV_BYTES: usize = 16 * 1024 * 1024;
-    if arg_max == 0 || arg_max > MAX_ARGV_BYTES {
-        return None;
-    }
+    let mut mib = [libc::CTL_KERN as c_int, libc::KERN_PROCARGS2 as c_int, pid];
 
-    let mut proc_args = vec![0u8; arg_max];
-    unsafe {
-        if libc::sysctl(
+    let mut proc_args = vec![0u8; ARGS_GUESS];
+    let mut size = ARGS_GUESS;
+    // SAFETY: `mib` is a valid sysctl MIB and the buffer is writable for `size` bytes.
+    let written = unsafe {
+        libc::sysctl(
             mib.as_mut_ptr(),
             mib.len() as _,
             proc_args.as_mut_ptr() as *mut _,
-            &mut arg_max,
+            &mut size,
             ptr::null_mut(),
             0,
-        ) == -1
+        )
+    };
+    if written == -1 || size >= ARGS_GUESS {
+        let mut arg_max = 0;
+        // SAFETY: query only writes the required buffer size into `arg_max`.
+        unsafe {
+            if libc::sysctl(
+                mib.as_mut_ptr(),
+                mib.len() as _,
+                ptr::null_mut(),
+                &mut arg_max,
+                ptr::null_mut(),
+                0,
+            ) == -1
+            {
+                return None;
+            }
+        }
+        if arg_max == 0 || arg_max > MAX_ARGV_BYTES {
+            return None;
+        }
+        proc_args.resize(arg_max, 0);
+        size = arg_max;
+        // SAFETY: `proc_args` has room for `arg_max` bytes reported by the kernel.
+        let mut written = size;
+        if unsafe {
+            libc::sysctl(
+                mib.as_mut_ptr(),
+                mib.len() as _,
+                proc_args.as_mut_ptr() as *mut _,
+                &mut written,
+                ptr::null_mut(),
+                0,
+            )
+        } == -1
         {
             return None;
         }
+        size = written;
     }
-
-    proc_args.truncate(arg_max);
+    if size == 0 || size > MAX_ARGV_BYTES || size > proc_args.len() {
+        return None;
+    }
+    proc_args.truncate(size);
     Some(proc_args)
 }
 

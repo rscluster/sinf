@@ -1,6 +1,6 @@
 [package]
 name = "sinf"
-version = "0.1.3"
+version = "0.1.4"
 authors = ["Xscriptor <x@xscriptor.com>"]
 description = "Library for obtaining in-depth system information at both the hardware and software levels"
 repository = "https://github.com/rscluster/sinf"
@@ -110,6 +110,7 @@ system = [
     "windows/Win32_System_SystemInformation",
     "windows/Win32_System_SystemServices",
     "windows/Win32_System_Threading",
+    "windows/Win32_System_WindowsProgramming",
     "windows/Win32_UI_Shell",
     "windows/Win32_NetworkManagement_IpHelper",
     "windows/Win32_Networking_WinSock",

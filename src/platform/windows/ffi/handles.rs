@@ -1,6 +1,6 @@
 //! Enumerates file handles owned by a process.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::null_mut;
@@ -48,15 +48,58 @@ pub(crate) fn open_files(pid: Pid) -> Option<Vec<PathBuf>> {
     let table_ptr = table.as_ptr() as *const SystemHandleInformationEx;
     let info = unsafe { &*table_ptr };
     let entries = info.handles.as_ptr();
-    let process_entries = (0..info.number_of_handles)
+    let handles = (0..info.number_of_handles)
         .map(|index| unsafe { &*entries.add(index) })
         .filter(|entry| entry.unique_process_id == pid.0)
+        .map(|entry| entry.handle_value)
         .collect::<Vec<_>>();
+    Some(resolve_paths(source.raw(), current, &handles))
+}
 
+/// Resolves the disk paths of every requested process from one handle-table
+/// snapshot; processes that cannot be opened are omitted from the map.
+pub(crate) fn open_files_for_pids(pids: &[Pid]) -> HashMap<Pid, Vec<PathBuf>> {
+    let mut result = HashMap::new();
+    if pids.is_empty() {
+        return result;
+    }
+    let Some(table) = query_handles() else {
+        return result;
+    };
+    let wanted: HashSet<usize> = pids.iter().map(|pid| pid.0).collect();
+    let table_ptr = table.as_ptr() as *const SystemHandleInformationEx;
+    let info = unsafe { &*table_ptr };
+    let entries = info.handles.as_ptr();
+    let mut by_pid: HashMap<usize, Vec<usize>> = HashMap::new();
+    for index in 0..info.number_of_handles {
+        let entry = unsafe { &*entries.add(index) };
+        if wanted.contains(&entry.unique_process_id) {
+            by_pid
+                .entry(entry.unique_process_id)
+                .or_default()
+                .push(entry.handle_value);
+        }
+    }
+
+    let current = unsafe { GetCurrentProcess() };
+    for pid in pids {
+        let Ok(source) = (unsafe { OpenProcess(PROCESS_DUP_HANDLE, false, pid.0 as u32) }) else {
+            continue;
+        };
+        let Some(source) = HandleWrapper::new(source) else {
+            continue;
+        };
+        let handles = by_pid.get(&pid.0).map_or(&[][..], Vec::as_slice);
+        result.insert(*pid, resolve_paths(source.raw(), current, handles));
+    }
+    result
+}
+
+fn resolve_paths(source: HANDLE, current: HANDLE, handles: &[usize]) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     let mut seen = HashSet::new();
-    for entry in process_entries {
-        let Some(duplicate) = duplicate_handle(source.raw(), current, entry.handle_value) else {
+    for &handle_value in handles {
+        let Some(duplicate) = duplicate_handle(source, current, handle_value) else {
             continue;
         };
         if unsafe { GetFileType(duplicate.raw()) } != FILE_TYPE_DISK {
@@ -68,7 +111,7 @@ pub(crate) fn open_files(pid: Pid) -> Option<Vec<PathBuf>> {
             paths.push(path);
         }
     }
-    Some(paths)
+    paths
 }
 
 fn duplicate_handle(source: HANDLE, current: HANDLE, handle_value: usize) -> Option<HandleWrapper> {

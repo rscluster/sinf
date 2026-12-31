@@ -39,10 +39,7 @@ fn cpu_indices() -> Vec<usize> {
     indices
 }
 
-fn flags() -> Vec<String> {
-    let Some(content) = read("/proc/cpuinfo") else {
-        return Vec::new();
-    };
+fn flags_from_content(content: &str) -> Vec<String> {
     let mut flags = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
     for line in content.lines() {
@@ -104,9 +101,18 @@ pub(crate) fn cpu_details(cpus: &[Cpu]) -> CpuDetails {
     for cpu in &mut per_cpu {
         cpu.temperature_celsius = sensors.cpu_temperature.get(&cpu.cpu_index).copied();
     }
-    let identity = identity::identity();
+    // `/proc/cpuinfo` is read once for both identity and feature flags.
+    let cpuinfo = read("/proc/cpuinfo");
+    let identity = cpuinfo
+        .as_deref()
+        .map(identity::parse_identity)
+        .unwrap_or_default();
+    let flags = cpuinfo
+        .as_deref()
+        .map(flags_from_content)
+        .unwrap_or_default();
     CpuDetails {
-        flags: flags(),
+        flags,
         sockets,
         caches,
         per_cpu,

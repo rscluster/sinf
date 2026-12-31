@@ -60,7 +60,7 @@ Platform modules are hierarchical and split by responsibility:
   `inner`), `gpu/`, `hardware/`, `network/` (`details`, `table`), `process/`
   (`extra`, `tasks`), `system/` (`cpu_details`, `memory_details`), `users/`,
   plus the Windows-only `parallel` module; raw Win32/COM/WMI/SMBIOS bindings in
-  `ffi/{component,cpu,disk,disk_details,gpu,handle,handles,network,network_details,power,process,sid,system,tcp_stats,user,wireless}.rs`
+  `ffi/{component,cpu,cpu_times,disk,disk_details,gpu,handle,handles,network,network_details,power,process,sid,system,tcp_stats,user,wireless}.rs`
   and `ffi/smbios/`.
 - `network_data/`: shared interface counters and snapshots used by every backend.
 - `gpu/vendor/`: lookup plus `ids/` ranges (`below_1000`, `range_*`).
@@ -87,7 +87,8 @@ Platform modules are hierarchical and split by responsibility:
 | Unix network wrappers | `src/platform/unix/ffi/network.rs` |
 | Windows network wrappers | `src/platform/windows/ffi/{network,network_details,wireless}.rs` |
 | Windows disk wrappers | `src/platform/windows/ffi/{disk,disk_details}.rs` |
-| Windows process handles / TCP stats / power | `src/platform/windows/ffi/{handles,tcp_stats,power}.rs` |
+| Windows CPU times / process handles / TCP stats / power | `src/platform/windows/ffi/{cpu_times,handles,tcp_stats,power}.rs` |
+| Batch open-file query | `src/system/open_files.rs` |
 | Windows hardware inventory | `src/platform/windows/hardware/` |
 | Windows parallel helper | `src/platform/windows/parallel.rs` |
 | Apple/BSD FFI bindings | `src/platform/<os>/ffi/` |

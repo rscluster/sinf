@@ -11,7 +11,7 @@ The source of truth is always the code in `src/`.
 
 ```toml
 [dependencies]
-sinf = "0.1.3"
+sinf = "0.1.4"
 ```
 
 The default features are `system`, `disk`, `component`, `gpu`, `network`,
@@ -19,7 +19,7 @@ The default features are `system`, `disk`, `component`, `gpu`, `network`,
 
 ```toml
 [dependencies]
-sinf = { version = "0.1.3", default-features = false, features = ["system", "disk"] }
+sinf = { version = "0.1.4", default-features = false, features = ["system", "disk"] }
 ```
 
 | Feature | Default | Adds |
@@ -42,7 +42,7 @@ Enable optional features directly:
 
 ```toml
 [dependencies]
-sinf = { version = "0.1.3", features = ["serde", "multithread"] }
+sinf = { version = "0.1.4", features = ["serde", "multithread"] }
 ```
 
 ## Mental model
@@ -788,8 +788,8 @@ sections. Build the kind from `HardwareRefreshKind::nothing()` or `everything()`
 with `with_firmware()`, `with_memory_devices()`, `with_network_devices()`,
 `with_pci_devices()`, `with_usb_devices()`, `with_power_supplies()`,
 `with_sensors()`, `with_displays()` and `with_storage_devices()` (each has a
-`without_*` counterpart and a getter). Linux and Android run only those loaders;
-Windows, macOS and stub backends delegate to the full `Hardware::new()`.
+`without_*` counterpart and a getter). Linux, Android and macOS run only those
+loaders; Windows and stub backends delegate to the full `Hardware::new()`.
 
 - `Bios` fields: `vendor`, `version`, `release_date`.
 - `Board` fields: `vendor`, `name`, `version`, `serial`, `asset_tag`.
@@ -1146,15 +1146,15 @@ applicable and stays `None`.
 
 | Type | Methods |
 |---|---|
-| `System` | `new`, `new_all`, `new_with_specifics`, `refresh_specifics`, `refresh_all`, `refresh_memory`, `refresh_memory_specifics`, `refresh_cpu_usage`, `refresh_cpu_frequency`, `refresh_cpu_list`, `refresh_cpu_all`, `refresh_cpu_specifics`, `refresh_processes`, `refresh_processes_specifics`, `processes`, `process`, `processes_by_name`, `processes_by_exact_name`, `global_cpu_usage`, `cpus`, `total_memory`, `free_memory`, `available_memory`, `used_memory`, `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `cgroup_details`, `memory_details`, `cpu_details`, `virtualization`, `uptime`, `boot_time`, `load_average`, `name`, `kernel_version`, `os_version`, `long_os_version`, `distribution_id`, `distribution_id_like`, `kernel_long_version`, `host_name`, `cpu_arch`, `physical_core_count`, `open_files_limit` |
+| `System` | `new`, `new_all`, `new_with_specifics`, `refresh_specifics`, `refresh_all`, `refresh_memory`, `refresh_memory_specifics`, `refresh_cpu_usage`, `refresh_cpu_frequency`, `refresh_cpu_list`, `refresh_cpu_all`, `refresh_cpu_specifics`, `refresh_processes`, `refresh_processes_specifics`, `processes`, `process`, `processes_by_name`, `processes_by_exact_name`, `open_files_lists`, `process_network_usages`, `global_cpu_usage`, `cpus`, `total_memory`, `free_memory`, `available_memory`, `used_memory`, `total_swap`, `free_swap`, `used_swap`, `cgroup_limits`, `cgroup_details`, `memory_details`, `cpu_details`, `virtualization`, `uptime`, `boot_time`, `load_average`, `name`, `kernel_version`, `os_version`, `long_os_version`, `distribution_id`, `distribution_id_like`, `kernel_long_version`, `host_name`, `cpu_arch`, `physical_core_count`, `open_files_limit` |
 | `Process` | `kill`, `kill_with`, `kill_and_wait`, `kill_with_and_wait`, `wait`, `name`, `cmd`, `exe`, `pid`, `cgroup_limits`, `environ`, `cwd`, `root`, `memory`, `virtual_memory`, `parent`, `status`, `start_time`, `run_time`, `cpu_usage`, `accumulated_cpu_time`, `disk_usage`, `user_id`, `effective_user_id`, `group_id`, `effective_group_id`, `session_id`, `tasks`, `thread_kind`, `exists`, `open_files`, `open_files_limit`, `gpu_usage`, `gpu_memory`, `open_files_list`, `priority`, `nice`, `affinity`, `io`, `namespaces`, `security_context`, `socket_inodes`, `network_usage`, `limits`, `capabilities`, `seccomp_mode`, `no_new_privs`, `oom_score`, `oom_score_adj`, `supplementary_groups`, `thread_count`, `cgroup_path`, `cgroup` |
 | `Cpu` | `name`, `brand`, `vendor_id`, `frequency`, `usage` |
 | `NetworkData` | `received`, `total_received`, `transmitted`, `total_transmitted`, `packets_received`, `total_packets_received`, `packets_transmitted`, `total_packets_transmitted`, `errors_on_received`, `total_errors_on_received`, `errors_on_transmitted`, `total_errors_on_transmitted`, `mac_address`, `ip_networks`, `mtu`, `transmit_link_speed`, `receive_link_speed`, `operational_state`, `duplex`, `carrier`, `carrier_changes`, `rx_dropped`, `tx_dropped`, `rx_multicast`, `tx_multicast`, `collisions`, `rx_fifo_errors`, `tx_fifo_errors`, `wireless` |
 | `Disk` | `kind`, `id`, `name`, `file_system`, `mount_point`, `total_space`, `available_space`, `is_removable`, `is_read_only`, `usage`, `refresh`, `refresh_specifics`, `partitions`, `health`, `inodes`, `mount_options`, `io` |
 | `Disks` | `new`, `new_with_refreshed_list`, `new_with_refreshed_list_specifics`, `refresh`, `refresh_specifics`, `partitions` |
 | `Networks` | `new`, `new_with_refreshed_list`, `new_with_refreshed_addresses`, `refresh`, `routes`, `dns_servers`, `neighbors`, `connections` |
-| `Component` / `Components` | `temperature`, `max`, `critical`, `label`, `id`, `refresh`; `Components::{new, new_with_refreshed_list, refresh}` |
-| `Gpu` / `Gpus` | `pci`, `vendor`, `model`, `usage`, `total_memory`, `used_memory`; `Gpus::{new, new_with_refreshed_list, new_with_refreshed_names, refresh}` |
+| `Component` / `Components` | `temperature`, `max`, `critical`, `label`, `id`, `refresh`; `Components::{new, new_with_refreshed_list, refresh, refresh_temperatures}` |
+| `Gpu` / `Gpus` | `pci`, `vendor`, `model`, `usage`, `total_memory`, `used_memory`; `Gpus::{new, new_with_refreshed_list, new_with_refreshed_names, new_with_refreshed_list_without_vulkan, refresh}` |
 | `User` / `Users` | `id`, `group_id`, `name`, `groups`; `Users::{new, new_with_refreshed_list, refresh, get_user_by_id}` |
 | `Group` / `Groups` | `id`, `name`; `Groups::{new, new_with_refreshed_list, refresh}` |
 | `Hardware` | `new`, `new_with_specifics`, `refresh` |

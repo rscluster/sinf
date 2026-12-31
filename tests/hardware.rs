@@ -83,3 +83,24 @@ fn macos_temperature_sensors_are_well_formed() {
         assert!(sensor.value.is_finite());
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_selective_hardware_sections() {
+    use sinf::hardware::HardwareRefreshKind;
+
+    let Some(power) = common::skip_unsupported(Hardware::new_with_specifics(
+        HardwareRefreshKind::nothing().with_power_supplies(),
+    )) else {
+        return;
+    };
+    assert!(power.sensors.is_empty());
+
+    let Some(sensors) = common::skip_unsupported(Hardware::new_with_specifics(
+        HardwareRefreshKind::nothing().with_sensors(),
+    )) else {
+        return;
+    };
+    assert!(sensors.power_supplies.is_empty());
+    assert!(sensors.batteries.is_empty());
+}

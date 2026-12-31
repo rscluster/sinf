@@ -2,15 +2,17 @@ use super::*;
 
 use super::parse::{parse_ascii_checked_pid_t, parse_ascii_checked_uid_t};
 
-pub(super) fn refresh_user_group_ids(
+pub(super) fn update_user_group_ids(
     p: &mut ProcessInner,
     ids: Option<Ids>,
     refresh_kind: ProcessRefreshKind,
+    proc_dir: &mut ProcDir<'_>,
+    buffers: &mut ProcessBuffers,
 ) {
     if !refresh_kind.user().needs_update(|| p.user_id.is_none()) {
         return;
     }
-
+    let ids = ids.or_else(|| read_ids_from_proc(proc_dir, buffers));
     if let Some(Ids {
         user_id,
         effective_user_id,
@@ -25,32 +27,14 @@ pub(super) fn refresh_user_group_ids(
     }
 }
 
-pub(super) struct Ids {
-    pub(super) user_id: uid_t,
-    pub(super) effective_user_id: uid_t,
-    pub(super) group_id: gid_t,
-    pub(super) effective_group_id: gid_t,
+fn read_ids_from_proc(proc_dir: &mut ProcDir<'_>, buffers: &mut ProcessBuffers) -> Option<Ids> {
+    if !proc_dir.read_into(c"status", &mut buffers.buf) {
+        return None;
+    }
+    parse_status_ids(&buffers.buf).map(|(ids, _)| ids)
 }
 
-// Fetches the real and effective UID and GID.
-pub(super) fn get_uid_and_gid_and_tgid(
-    proc_path: &Path,
-    buffers: &mut ProcessBuffers,
-) -> Option<(Ids, Pid)> {
-    /// Writes `{base}/{file_name}` into `buf` and returns a reference to it.
-    fn build_path<'a>(buf: &'a mut PathBuf, base: &Path, file_name: &str) -> &'a Path {
-        buf.as_mut_os_string().clear();
-        buf.push(base);
-        buf.push(file_name);
-        buf
-    }
-
-    let status_path = build_path(&mut buffers.path, proc_path, "status");
-    read_path_into(status_path, &mut buffers.buf).ok()?;
-    let status_data = &buffers.buf;
-
-    // Only lines starting with Uid: and Gid: are relevant.
-
+fn parse_status_ids(status_data: &[u8]) -> Option<(Ids, Pid)> {
     let f = |h: &[u8], n: &[u8]| -> (Option<uid_t>, Option<uid_t>) {
         if let Some(h) = h.strip_prefix(n) {
             let mut ids = h
@@ -108,4 +92,29 @@ pub(super) fn get_uid_and_gid_and_tgid(
         )),
         _ => None,
     }
+}
+
+pub(super) struct Ids {
+    pub(super) user_id: uid_t,
+    pub(super) effective_user_id: uid_t,
+    pub(super) group_id: gid_t,
+    pub(super) effective_group_id: gid_t,
+}
+
+// Fetches the real and effective UID and GID.
+pub(super) fn get_uid_and_gid_and_tgid(
+    proc_path: &Path,
+    buffers: &mut ProcessBuffers,
+) -> Option<(Ids, Pid)> {
+    /// Writes `{base}/{file_name}` into `buf` and returns a reference to it.
+    fn build_path<'a>(buf: &'a mut PathBuf, base: &Path, file_name: &str) -> &'a Path {
+        buf.as_mut_os_string().clear();
+        buf.push(base);
+        buf.push(file_name);
+        buf
+    }
+
+    let status_path = build_path(&mut buffers.path, proc_path, "status");
+    read_path_into(status_path, &mut buffers.buf).ok()?;
+    parse_status_ids(&buffers.buf)
 }

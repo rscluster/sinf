@@ -33,9 +33,13 @@ impl CpusWrapper {
     }
 
     pub(crate) fn refresh(&mut self, refresh_kind: CpuRefreshKind, port: mach_port_t) {
+        #[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
+        let min_interval = crate::sys::macos::cpu::cpu_min_interval(refresh_kind);
+        #[cfg(not(all(target_os = "macos", not(feature = "apple-sandbox"))))]
+        let min_interval = crate::MINIMUM_CPU_UPDATE_INTERVAL;
         let need_cpu_usage_update = self
             .last_update
-            .is_some_and(|last_update| last_update.elapsed() >= crate::MINIMUM_CPU_UPDATE_INTERVAL);
+            .is_some_and(|last_update| last_update.elapsed() >= min_interval);
 
         let cpus = &mut self.cpus;
         if cpus.is_empty() {

@@ -9,7 +9,6 @@ impl SystemInner {
             swap_total: 0,
             swap_used: 0,
             cpus: CpusWrapper::new(),
-            query: None,
             #[cfg(feature = "gpu")]
             gpu_query: None,
         })

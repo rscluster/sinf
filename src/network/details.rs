@@ -153,6 +153,32 @@ impl Networks {
         }
     }
 
+    /// Returns the system routes cached until the next refresh on Windows;
+    /// other platforms behave like [`Networks::routes`].
+    pub fn routes_cached(&self) -> Vec<Route> {
+        cfg_select! {
+            windows => {
+                self.inner.routes_cached()
+            }
+            _ => {
+                self.routes()
+            }
+        }
+    }
+
+    /// Returns the configured DNS servers cached until the next refresh on
+    /// Windows; other platforms behave like [`Networks::dns_servers`].
+    pub fn dns_servers_cached(&self) -> Vec<IpAddr> {
+        cfg_select! {
+            windows => {
+                self.inner.dns_servers_cached()
+            }
+            _ => {
+                self.dns_servers()
+            }
+        }
+    }
+
     /// Returns the kernel neighbour (ARP/NDP) table.
     ///
     /// Available on Linux, Android, Windows and macOS. Linux and Android use

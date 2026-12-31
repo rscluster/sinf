@@ -29,7 +29,6 @@ impl ComponentsInner {
             let Some(name) = service.name() else {
                 continue;
             };
-            let serial = service.serial();
 
             if let Some(component) = self
                 .components
@@ -41,6 +40,7 @@ impl ComponentsInner {
                 continue;
             }
 
+            let serial = service.serial();
             let mut component = ComponentInner::new(serial, name, None, None, service);
             component.refresh();
 

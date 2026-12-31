@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::support::impl_get_set::impl_get_set;
 
 use super::Pid;
@@ -162,6 +164,7 @@ It will retrieve the following information:
 pub struct CpuRefreshKind {
     usage: bool,
     frequency: bool,
+    min_interval: Option<Duration>,
 }
 
 impl CpuRefreshKind {
@@ -175,11 +178,36 @@ impl CpuRefreshKind {
         Self {
             usage: true,
             frequency: true,
+            min_interval: None,
         }
     }
 
     impl_get_set!(CpuRefreshKind, usage, with_usage, without_usage);
     impl_get_set!(CpuRefreshKind, frequency, with_frequency, without_frequency);
+
+    /// Returns the minimum interval override between CPU usage updates.
+    ///
+    /// `None` keeps the platform default ([`crate::system::MINIMUM_CPU_UPDATE_INTERVAL`]).
+    pub fn min_interval(&self) -> Option<Duration> {
+        self.min_interval
+    }
+
+    /// Overrides the minimum interval between CPU usage updates.
+    ///
+    /// Linux/Android and macOS honor the override (use [`Duration::ZERO`] to
+    /// force an update); other backends currently keep their platform default.
+    /// Callers remain responsible for choosing a sampling interval large
+    /// enough for a meaningful usage delta.
+    pub fn with_min_interval(mut self, interval: Duration) -> Self {
+        self.min_interval = Some(interval);
+        self
+    }
+
+    /// Restores the platform default minimum CPU update interval.
+    pub fn without_min_interval(mut self) -> Self {
+        self.min_interval = None;
+        self
+    }
 }
 
 /// Specifies which memory to refresh.
